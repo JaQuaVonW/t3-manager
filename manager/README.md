@@ -27,26 +27,34 @@ Nothing has to be set up by hand.
 ## Requirements
 
 - T3 Code running on the same computer (the desktop app or the `t3` server), with the `t3` CLI it installs.
-- Node.js 18 or newer.
 - For the summaries: Claude Code (`claude`) or Codex (`codex`) signed in on the same computer. T3 Manager uses them, so it needs no API key of its own.
+- Node.js 18 or newer to install it into T3 Code or to run it on its own. Inside T3 Code it runs on T3 Code's own runtime.
 
 ## Start
+
+### Inside T3 Code (Windows and macOS)
+
+Run **Add to T3 Code** from the [integration](../integration/) folder and quit T3 Code. When it reopens, T3 Manager is the **Manager** button at the bottom of T3 Code's sidebar (**Ctrl+Alt+M** on Windows, **⌃⌥M** on macOS) and opens over T3 Code's main area. Its server starts and stops with T3 Code, so scheduled roles run whenever T3 Code is open. [integration/README.md](../integration/README.md) has the details.
+
+Inside T3 Code, **Open thread** on a history entry or a run's report switches T3 Code to that thread.
+
+### On its own
 
 - **Windows:** double-click `start.cmd`.
 - **macOS:** double-click `start.command`. The first time, right-click it and choose **Open** if macOS refuses a file downloaded from the internet. If it says the file can't be executed, run `chmod +x start.command` in Terminal from this folder.
 - **Anywhere:** `node server.mjs --open`
 
-T3 Manager opens at http://127.0.0.1:7788. Leave its window open while you use it, or start it at sign-in (below) so the schedule keeps running.
+T3 Manager then opens in your browser at http://127.0.0.1:7788. Leave its window open while you use it, or start it at sign-in so the schedule keeps running.
 
 | Command | What it does |
 | --- | --- |
 | `node server.mjs --open` | Starts T3 Manager and opens it in your browser. |
 | `node server.mjs --demo --open` | Runs with made-up games and agents. No T3 Code needed. |
 | `node server.mjs --check` | Connects once, lists the games it sees, tests the summary engine and the `t3` CLI, and exits. |
-| `node server.mjs --install-startup` | Starts T3 Manager in the background whenever you sign in (Startup folder on Windows, a LaunchAgent on macOS, autostart on Linux). |
+| `node server.mjs --install-startup` | Starts T3 Manager in the background whenever you sign in (Startup folder on Windows, a LaunchAgent on macOS, autostart on Linux). Not needed inside T3 Code. |
 | `node server.mjs --remove-startup` | Stops starting it at sign-in. |
 
-Other options: `--port <n>`, `--home <folder>` (data folder), `--url <address>` (T3 Code server), `--token <token>`.
+Other options: `--port <n>`, `--home <folder>` (data folder), `--url <address>` (T3 Code server), `--token <token>`, `--parent <pid>` (exit when that process exits; T3 Code starts T3 Manager this way).
 
 ## How it works
 
@@ -98,7 +106,7 @@ Runs use the project's own permissions in T3 Code. For hands-off runs, set the p
 
 **Spending caps.** The agent is told its cap and what earlier runs reported spending, and T3 Manager skips a run once the reported spend for the day or week reaches the cap. The cap counts what agents report; it does not read your ad account.
 
-**Schedule.** Runs start while T3 Manager is running. A run missed while it was closed still starts if it falls inside the catch-up window (6 hours by default); older ones are recorded as skipped. **Agents on/off** on the Schedule page pauses every scheduled run.
+**Schedule.** Runs start while T3 Manager is running, which inside T3 Code means whenever T3 Code is open. A run missed while it was closed still starts if it falls inside the catch-up window (6 hours by default); older ones are recorded as skipped. **Agents on/off** on the Schedule page pauses every scheduled run.
 
 ## Data folder
 
@@ -114,6 +122,7 @@ Runs use the project's own permissions in T3 Code. For hands-off runs, set the p
 | `runs/<id>.json` | One record per run, with the message it got and its report |
 | `cache/` | Thread and game summaries |
 | `token` | The read-only T3 Code token |
+| `manager.log` | Output when T3 Code starts it |
 | `server.log` | Output when started at sign-in |
 
 ## Settings
@@ -139,4 +148,4 @@ The Settings page edits `config.json`:
 
 ## Security
 
-T3 Manager listens on 127.0.0.1 only. It refuses requests addressed to any other host name and changes nothing for a request without its own header, so other web pages can't drive it. The file viewer opens only files inside a game's folder, a Claude Code memory folder, or T3 Manager's data folder.
+T3 Manager listens on 127.0.0.1 only. It refuses requests addressed to any other host name and changes nothing for a request without its own header, so other web pages can't drive it. Shown inside another page, it renders only when that page is T3 Code or another page served from this computer; anywhere else it stays blank. The file viewer opens only files inside a game's folder, a Claude Code memory folder, or T3 Manager's data folder.

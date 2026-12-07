@@ -50,6 +50,7 @@ Usage: node server.mjs [options]
   --home <folder>      Data folder (default T3_MANAGER_HOME or ~/.t3-manager)
   --url <address>      T3 Code server address, such as http://127.0.0.1:3773
   --token <token>      Use this T3 Code token instead of the saved one
+  --parent <pid>       Exit when that process exits (T3 Code starts T3 Manager this way)
   --install-startup    Start T3 Manager in the background when you sign in, then exit
   --remove-startup     Stop starting it at sign-in, then exit
 `);
@@ -287,6 +288,7 @@ function readBody(req) {
 const routes = [];
 const route = (method, pattern, handler) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, "(?<$1>[^/]+)")}$`), handler });
 
+route("GET", "/api/ping", () => ({ app: "t3-manager", version: VERSION }));
 route("GET", "/api/state", () => stateView());
 route("GET", "/api/games/:id", ({ params }) => gameView(params.id) ?? { status: 404, error: "No such game." });
 route("PUT", "/api/games/:id", ({ params, body }) => {
@@ -435,19 +437,60 @@ if (args.check) {
   process.exit();
 }
 
+// Started by T3 Code: live as long as T3 Code's server does.
+const PARENT = Number(args.parent) || null;
+function watchParent() {
+  if (!PARENT) return;
+  setInterval(() => {
+    try {
+      process.kill(PARENT, 0);
+    } catch (error) {
+      if (error.code === "EPERM") return; // alive, owned by someone else
+      log("T3 Code closed; T3 Manager is stopping.");
+      agents.stopAll();
+      process.exit(0);
+    }
+  }, 5000).unref();
+}
+
+let started = false;
+function startLoops() {
+  if (started) return;
+  started = true;
+  pollLoop();
+  schedulerLoop();
+}
+
+// Under T3 Code the port can still belong to the instance from T3 Code's last start, which exits
+// within seconds of its T3 Code; keep trying for a minute. Another T3 Manager that stays (one
+// started at sign-in) keeps serving, and this one leaves.
+let bindTries = 0;
 server.on("error", (error) => {
+  if (error.code === "EADDRINUSE" && PARENT && ++bindTries < 30) {
+    setTimeout(() => server.listen(PORT, "127.0.0.1"), 2000);
+    return;
+  }
   if (error.code === "EADDRINUSE") {
-    console.error(`Port ${PORT} is in use. Another T3 Manager may be running; open http://127.0.0.1:${PORT} or start with --port ${PORT + 1}.`);
+    const message = `Port ${PORT} is in use. Another T3 Manager may be running; open http://127.0.0.1:${PORT} or start with --port ${PORT + 1}.`;
+    if (PARENT) {
+      log(`${message} This copy is leaving it to that one.`);
+      process.exit(0);
+    }
+    console.error(message);
   } else console.error(error.message);
   process.exit(1);
 });
 
-server.listen(PORT, "127.0.0.1", () => {
+server.on("listening", () => {
   const address = `http://127.0.0.1:${PORT}`;
-  log(`T3 Manager ${VERSION}${DEMO ? " (demo)" : ""} at ${address}`);
+  log(`T3 Manager ${VERSION}${DEMO ? " (demo)" : ""} at ${address}${PARENT ? ` (started by T3 Code, pid ${PARENT})` : ""}`);
   log(`Data folder: ${store.home}`);
+  startLoops();
   if (args.open) openBrowser(address);
 });
+
+server.listen(PORT, "127.0.0.1");
+watchParent();
 
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
@@ -455,6 +498,3 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
     process.exit(0);
   });
 }
-
-pollLoop();
-schedulerLoop();

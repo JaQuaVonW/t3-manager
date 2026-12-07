@@ -71,6 +71,11 @@ ${argsXml}
   return `T3 Manager will start when you sign in (${file}). Its log is ${log}.`;
 }
 
+export function startupInstalled() {
+  const file = IS_WINDOWS ? windowsStartupFile() : IS_MAC ? macPlist() : linuxDesktop();
+  return fs.existsSync(file);
+}
+
 export function removeStartup() {
   if (IS_WINDOWS) {
     fs.rmSync(windowsStartupFile(), { force: true });

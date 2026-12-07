@@ -120,11 +120,19 @@ export function extractJson(text) {
 
 // Runs a command with text on stdin and collects stdout/stderr. Windows .cmd/.bat files can only
 // start through cmd.exe, so those get one quoted command line.
+// Under T3 Code, T3 Manager runs on T3 Code's own runtime (ELECTRON_RUN_AS_NODE); the programs it
+// starts get the environment without that switch.
+const CHILD_ENV = (() => {
+  const env = { ...process.env };
+  if (process.versions.electron) delete env.ELECTRON_RUN_AS_NODE;
+  return env;
+})();
+
 export function run(command, args, { input = null, env = null, cwd = null, timeoutMs = 10 * 60 * 1000, onSpawn = null } = {}) {
   return new Promise((resolve) => {
     const options = {
       cwd: cwd ?? undefined,
-      env: env ? { ...process.env, ...env } : process.env,
+      env: env ? { ...CHILD_ENV, ...env } : CHILD_ENV,
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
     };

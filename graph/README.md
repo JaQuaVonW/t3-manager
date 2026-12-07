@@ -8,7 +8,7 @@ T3 Graph only reads. It uses a token with T3 Code's `orchestration:read` scope, 
 
 ## Inside T3 Code
 
-T3 Graph can also be built into the T3 Code desktop app on Windows and macOS. You then get a **Graph** button in T3 Code's sidebar and a shortcut (**Ctrl+Alt+G** on Windows, **⌥⌘G** on macOS), and you don't need the server below. See [integration/README.md](integration/README.md).
+T3 Graph can be built into the T3 Code desktop app on Windows and macOS, together with T3 Manager. You then get a **Graph** button in T3 Code's sidebar and a shortcut (**Ctrl+Alt+G** on Windows, **⌥⌘G** on macOS), and you don't need the server below. See [integration/README.md](../integration/README.md).
 
 The rest of this page covers the standalone version, which runs in your browser.
 

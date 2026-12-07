@@ -7,17 +7,26 @@ Two companion tools for [T3 Code](https://github.com/pingdotgg/t3code), the app 
 | | What it is |
 | --- | --- |
 | [**T3 Manager**](manager/) | A studio view over T3 Code. Every project becomes a game with a plain-English history of what its agents did, a progress checklist and its memory. Roles such as an Advertiser or an Analyst work on your games on a schedule, each as a normal T3 Code thread, and report back. |
-| [**T3 Graph**](graph/) | A live node graph of the agents running in T3 Code right now: projects, agents, subagents, the files they're editing and the tools they're calling. Runs in your browser or built into the T3 Code desktop app. |
+| [**T3 Graph**](graph/) | A live node graph of the agents running in T3 Code right now: projects, agents, subagents, the files they're editing and the tools they're calling. |
+
+Both open inside the T3 Code desktop app, from **Manager** and **Graph** buttons at the bottom of its sidebar.
 
 ![T3 Manager](docs/manager.png)
 
 ![T3 Graph](docs/graph.png)
 
-Both run on Windows and macOS (and Linux, except building T3 Graph into the desktop app), need Node.js 18 or newer, and have no dependencies to install.
-
 ## Get it
 
-Download this repository (**Code > Download ZIP**, or `git clone`), then:
+Download this repository (**Code > Download ZIP**, or `git clone`) and keep the folder somewhere permanent. Then, in the `integration` folder, double-click:
+
+- **Windows:** `Add to T3 Code.cmd`
+- **macOS:** `Add to T3 Code.command`
+
+Quit T3 Code if it's open. T3 Code reopens by itself with both buttons in its sidebar, and T3 Manager's background part starts and stops with T3 Code from then on. The installer needs Node.js 18 or newer. After a T3 Code update, run it again. [integration/README.md](integration/README.md) covers what it changes and how to take it out.
+
+### Without changing T3 Code
+
+Each tool also runs on its own in your browser, on Windows, macOS and Linux:
 
 | | Windows | macOS | Anywhere |
 | --- | --- | --- | --- |

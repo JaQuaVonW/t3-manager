@@ -54,6 +54,9 @@
   .bad { color: var(--error); }
   .info { color: var(--info); }
 
+  /* Inside T3 Code, next to T3 Code's own sidebar */
+  html.embedded { --sidebar-width: 15rem; }
+
   /* ---- Layout: sidebar + workspace, like T3 Code ---- */
   .app { display: flex; height: 100vh; }
   .sidebar { width: var(--sidebar-width); flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
@@ -95,6 +98,7 @@
   .srow .l1 .status.info { color: var(--info); }
   .srow .l2 { font-size: 15px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .srow .l3 { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--secondary-label); margin-top: 2px; white-space: nowrap; overflow: hidden; }
+  .srow .l3 .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--border); }
   .iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--radius); color: var(--muted-foreground); background: none; border: 0; cursor: pointer; }
   .iconbtn:hover { background: var(--row-hover); color: var(--foreground); }
@@ -284,6 +288,24 @@
 "use strict";
 
 // ---------------------------------------------------------------------------
+// Inside T3 Code: T3 Code shows this page in a panel and passes requests (close, open a thread)
+// to the panel's script. Framed by anything other than T3 Code or this computer, the page stays blank.
+
+const EMBED = window.parent !== window;
+const HOST_ORIGIN = (location.ancestorOrigins && location.ancestorOrigins[0]) || "*";
+if (EMBED) {
+  const trusted = (o) => /^t3code(-dev)?:\/\//i.test(o) || /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(o);
+  const ancestors = location.ancestorOrigins ? [...location.ancestorOrigins] : [];
+  if (!ancestors.every(trusted)) {
+    document.body.innerHTML = "";
+    throw new Error("T3 Manager only opens inside T3 Code or on its own.");
+  }
+  document.documentElement.classList.add("embedded");
+}
+const toHost = (message) => EMBED && window.parent.postMessage({ t3manager: message.type, ...message }, HOST_ORIGIN);
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
+
+// ---------------------------------------------------------------------------
 // Helpers
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -453,6 +475,7 @@ function md(src) {
   return out.join("\n");
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const stripFrontmatter = (text) => String(text ?? "").replace(/^---\n[\s\S]*?\n---\n?/, "");
 
 // ---------------------------------------------------------------------------
@@ -471,8 +494,65 @@ function openModal(html, { wide = false } = {}) {
   return bg.firstElementChild;
 }
 const closeModal = () => document.getElementById("modal")?.remove();
+
+// A question over the page (and over any open dialog). Resolves to the text typed (when a value
+// is asked for), true (confirmed), or null (cancelled).
+function ask({ title, text = "", value = null, placeholder = "", ok = "OK", danger = false }) {
+  document.getElementById("ask")?.dispatchEvent(new Event("cancel"));
+  return new Promise((resolve) => {
+    const bg = document.createElement("div");
+    bg.className = "modal-bg";
+    bg.id = "ask";
+    bg.style.zIndex = "55";
+    bg.innerHTML = `<div class="modal" style="width:min(460px,100%)">
+      <div class="mhead"><h3 class="grow">${esc(title)}</h3></div>
+      ${text ? `<p class="muted" style="margin:0 0 14px">${esc(text)}</p>` : ""}
+      ${value !== null ? `<input type="text" id="ask-value" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off">` : ""}
+      <div class="row" style="margin-top:16px"><span class="grow"></span><button class="btn ghost" data-no>Cancel</button><button class="btn ${danger ? "danger" : "primary"}" data-yes>${esc(ok)}</button></div>
+    </div>`;
+    document.body.appendChild(bg);
+    const input = bg.querySelector("#ask-value");
+    const finish = (answer) => {
+      if (!bg.isConnected) return;
+      bg.remove();
+      resolve(answer);
+    };
+    bg.addEventListener("cancel", () => finish(null));
+    bg.addEventListener("mousedown", (e) => {
+      if (e.target === bg) finish(null);
+    });
+    bg.querySelector("[data-no]").onclick = () => finish(null);
+    bg.querySelector("[data-yes]").onclick = () => finish(input ? input.value : true);
+    if (input) {
+      input.focus();
+      input.select();
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          finish(input.value);
+        }
+      });
+    } else bg.querySelector("[data-yes]").focus();
+  });
+}
+
 window.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeModal();
+  const key = String(e.key || "").toLowerCase();
+  if (key === "escape") {
+    if (document.getElementById("ask")) document.getElementById("ask").dispatchEvent(new Event("cancel"));
+    else if (document.getElementById("modal")) closeModal();
+    else if (EMBED && !e.target.closest?.("input, textarea, select")) toHost({ type: "close" });
+    return;
+  }
+  if (!EMBED || !e.altKey || e.shiftKey) return;
+  // T3 Code's shortcuts still work while this page has the keyboard.
+  if ((IS_MAC ? e.ctrlKey && !e.metaKey : e.ctrlKey) && (key === "m" || e.code === "KeyM")) {
+    e.preventDefault();
+    toHost({ type: "close" });
+  } else if ((IS_MAC ? e.metaKey : e.ctrlKey) && (key === "g" || e.code === "KeyG")) {
+    e.preventDefault();
+    toHost({ type: "graph" });
+  }
 });
 
 async function viewFile(filePath, title) {
@@ -561,7 +641,7 @@ function renderSidebar() {
         (g) => `<a class="srow ${g.id === selected ? "on" : ""}" href="#/game/${encodeURIComponent(g.id)}">
       <div class="l1">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
       <div class="l2">${esc(g.title)}</div>
-      <div class="l3">${icon("threads")}${g.threadCount} thread${g.threadCount === 1 ? "" : "s"}${g.progress.pct != null ? ` · ${g.progress.pct}%` : ""}${g.assignmentCount ? ` · ${g.assignmentCount} agent${g.assignmentCount === 1 ? "" : "s"}` : ""}</div>
+      <div class="l3">${icon("threads")}<span class="t">${g.threadCount} thread${g.threadCount === 1 ? "" : "s"}${g.progress.pct != null ? ` · ${g.progress.pct}%` : ""}${g.assignmentCount ? ` · ${g.assignmentCount} agent${g.assignmentCount === 1 ? "" : "s"}` : ""}</span></div>
     </a>`,
       )
       .join("") || `<div class="dim small" style="padding:8px 10px">${q ? "No match." : "No games yet."}</div>`;
@@ -594,8 +674,12 @@ function setNav() {
   for (const a of document.querySelectorAll("[data-nav]")) a.classList.toggle("on", a.dataset.nav === map[route.page]);
 }
 
+const CLOSE_BUTTON = `<button class="iconbtn" data-close-panel title="Close (Esc)" aria-label="Close T3 Manager"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>`;
+
 function topbar(parts, right = "") {
-  $("#topbar").innerHTML = parts.map((p, i) => (i < parts.length - 1 ? `${p}<span class="sep">/</span>` : `<span>${p}</span>`)).join("") + (right ? `<div class="right">${right}</div>` : "");
+  const tools = right + (EMBED ? CLOSE_BUTTON : "");
+  $("#topbar").innerHTML = parts.map((p, i) => (i < parts.length - 1 ? `${p}<span class="sep">/</span>` : `<span>${p}</span>`)).join("") + (tools ? `<div class="right">${tools}</div>` : "");
+  $("#topbar [data-close-panel]")?.addEventListener("click", () => toHost({ type: "close" }));
 }
 
 function connectionBanner() {
@@ -762,7 +846,7 @@ function gameOverview(g) {
       <div class="label">Progress</div>
       <div class="stat">${g.progress.pct == null ? "–" : g.progress.pct + "%"}<small>${g.progress.total ? `${g.progress.total - g.progress.done - g.progress.doing} to go` : ""}</small></div>
       <div style="margin-top:12px">${progressBar(g.progress)}</div>
-      <div class="meta" style="margin-top:14px"><span class="status">${icon("threads")}${g.threadCount} threads</span><span class="status">${icon("file")}${g.docs.length} docs</span><span class="status">${icon("bot")}${g.assignments.length} agents</span></div>
+      <div class="meta" style="margin-top:14px"><span class="status">${icon("threads")}${plural(g.threadCount, "thread")}</span><span class="status">${icon("file")}${plural(g.docs.length, "doc")}</span><span class="status">${icon("bot")}${plural(g.assignments.length, "agent")}</span></div>
     </div>
   </div>`;
   if (needs.length) html += `<h2>Waiting on you in T3 Code</h2><div class="card" style="padding:0 18px"><ul class="lines">${needs.map((t) => `<li>${threadStatus(t)}<span class="grow">${esc(t.title)}</span><span class="when">${ago(t.updatedAt)}</span></li>`).join("")}</ul></div>`;
@@ -809,7 +893,7 @@ function gameHistory(g) {
             ${d?.details?.length ? `<ul class="bullets">${d.details.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
             ${d?.decisions?.length ? `<p><b>Decided:</b> ${d.decisions.map(esc).join("; ")}</p>` : ""}
             ${d?.open?.length ? `<p><b>Left open:</b> ${d.open.map(esc).join("; ")}</p>` : ""}
-            <div class="xs dim">Thread "${esc(t.title)}"${t.model ? ` · ${esc(t.model)}` : ""} · last active ${esc(fmtTime(t.updatedAt))}</div>
+            <div class="row xs dim"><span class="grow">Thread "${esc(t.title)}"${t.model ? ` · ${esc(t.model)}` : ""} · last active ${esc(fmtTime(t.updatedAt))}</span>${EMBED ? `<button class="btn" data-open-thread="${esc(t.id)}">Open thread</button>` : ""}</div>
           </div>
         </div>
       </div>`;
@@ -1176,9 +1260,13 @@ async function openRun(id) {
     ${rep?.actions?.length ? `<h2>What it changed</h2><ul class="lines">${rep.actions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
     ${rep?.spend?.amount ? `<h2>Spent</h2><div class="stat">${esc(rep.spend.amount)}<small>${esc(rep.spend.unit)}</small></div>` : ""}
     ${rep?.nextSteps?.length ? `<h2>Next</h2><ul class="lines">${rep.nextSteps.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
-    ${r.title ? `<h2>In T3 Code</h2><p class="small">Thread <span class="mono">${esc(r.title)}</span> in the ${esc(r.gameTitle)} project.</p>` : ""}
+    ${r.title ? `<h2>In T3 Code</h2><div class="row"><p class="small grow" style="margin:0">Thread <span class="mono">${esc(r.title)}</span> in the ${esc(r.gameTitle)} project.</p>${EMBED && r.threadId ? `<button class="btn" data-open-thread="${esc(r.threadId)}">Open thread</button>` : ""}</div>` : ""}
     ${r.message ? `<h2>Instructions it got</h2><details><summary>Show the full message</summary><pre class="mono xs" style="white-space:pre-wrap;background:#0a0a0a;border:1px solid var(--border);padding:10px;border-radius:10px;max-height:420px;overflow:auto">${esc(r.message)}</pre></details>` : ""}`);
   m.querySelector("[data-close]").onclick = closeModal;
+  m.querySelector("[data-open-thread]")?.addEventListener("click", (e) => {
+    closeModal();
+    toHost({ type: "open-thread", threadId: e.currentTarget.dataset.openThread });
+  });
 }
 
 async function openShelf(roleId, name) {
@@ -1201,7 +1289,7 @@ async function openShelf(roleId, name) {
     m.querySelector("#sh-edit").classList.remove("hidden");
   });
   m.querySelector("[data-del]")?.addEventListener("click", async () => {
-    if (!confirm(`Delete ${name} from the shelf?`)) return;
+    if (!(await ask({ title: `Delete ${name}?`, text: "It comes off this role's shelf.", ok: "Delete", danger: true }))) return;
     await act(() => api("DELETE", `/api/roles/${encodeURIComponent(roleId)}/shelf/${encodeURIComponent(name)}`), "Deleted");
     closeModal();
     await loadState();
@@ -1248,6 +1336,11 @@ function wire(root) {
       el.classList.toggle("open");
       el.querySelector(".more")?.classList.toggle("hidden");
     };
+  for (const el of all("[data-open-thread]"))
+    el.onclick = (e) => {
+      e.stopPropagation();
+      toHost({ type: "open-thread", threadId: el.dataset.openThread });
+    };
   for (const el of all("[data-file]")) el.onclick = () => viewFile(el.dataset.file, el.dataset.title);
   for (const el of all("[data-run]"))
     el.onclick = (e) => {
@@ -1276,7 +1369,7 @@ async function onAct(el, e) {
     return refreshAll();
   }
   if (a === "rename") {
-    const name = prompt("Name for this game (leave empty to use the T3 Code project name):", gameCache.title);
+    const name = await ask({ title: "Rename game", text: "Leave it empty to use the T3 Code project name.", value: gameCache.title, ok: "Rename" });
     if (name === null) return;
     await act(() => api("PUT", `/api/games/${encodeURIComponent(route.id)}`, { name: name.trim() }), "Renamed");
     return refreshAll();
@@ -1309,7 +1402,7 @@ async function onAct(el, e) {
     return refreshAll();
   }
   if (a === "delete-assignment") {
-    if (!confirm("Remove this assignment? Its past runs stay in the history.")) return;
+    if (!(await ask({ title: "Remove this assignment?", text: "Its past runs stay in the history.", ok: "Remove", danger: true }))) return;
     await act(() => api("DELETE", `/api/assignments/${encodeURIComponent(id)}`), "Removed");
     return refreshAll();
   }
@@ -1324,7 +1417,7 @@ async function onAct(el, e) {
     return refreshAll();
   }
   if (a === "new-role") {
-    const name = prompt("Name for the new role (such as Community Manager):");
+    const name = (await ask({ title: "New role", value: "", placeholder: "Community Manager", ok: "Create" }))?.trim();
     if (!name) return;
     const role = await act(() => api("POST", "/api/roles", { name, description: "", body: "Describe this role's job: what it checks, what it may change on its own, and what it reports." }));
     if (role) {
@@ -1346,7 +1439,7 @@ async function onAct(el, e) {
     return;
   }
   if (a === "delete-role") {
-    if (!confirm("Delete this role and its shelf? This can't be undone.")) return;
+    if (!(await ask({ title: "Delete this role?", text: "Its shelf goes with it. This can't be undone.", ok: "Delete", danger: true }))) return;
     const ok = await act(() => api("DELETE", `/api/roles/${encodeURIComponent(id)}`), "Deleted");
     if (ok) {
       await loadState();
@@ -1392,6 +1485,16 @@ if (route.page === "game") gameTab = route.tab || "overview";
 (async function start() {
   await loadState();
   await render(true);
+  if (EMBED) {
+    window.addEventListener("message", async (e) => {
+      if (e.source !== window.parent || (HOST_ORIGIN !== "*" && e.origin !== HOST_ORIGIN)) return;
+      if (e.data && e.data.t3host === "shown") {
+        await loadState();
+        render(route.page !== "settings" && route.page !== "role" && !busy());
+      }
+    });
+    toHost({ type: "ready" });
+  }
   let n = 0;
   setInterval(async () => {
     await loadState();

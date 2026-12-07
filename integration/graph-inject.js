@@ -1,6 +1,6 @@
 // T3 Graph inside T3 Code.
 // Loaded by T3 Code's index.html (added by patch.mjs). Adds a "Graph" button to the sidebar
-// footer and a Ctrl+Alt+G shortcut. Both open the graph over the main area. The graph reads
+// footer and a Ctrl+Alt+G shortcut (⌥⌘G on macOS). Both open the graph over the main area. The graph reads
 // T3 Code's own API with the app's sign-in (the desktop bearer token, or the browser cookie).
 (() => {
   "use strict";
@@ -166,6 +166,7 @@
 
   async function show() {
     if (open) return;
+    if (window.__t3ManagerHost && typeof window.__t3ManagerHost.close === "function") window.__t3ManagerHost.close();
     if (!overlay) await build();
     open = true;
     restoreFocus = document.activeElement;
@@ -233,17 +234,20 @@
   }
 
   // -------------------------------------------------------------------------
-  // The sidebar button
+  // The sidebar button. T3 Graph and T3 Manager share one row of launchers at the top of the
+  // sidebar footer, in a fixed order.
 
   const ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none"><circle cx="5" cy="6" r="2.2"/><circle cx="19" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="12" cy="10" r="1.6"/><path d="M6.8 7.1 10.6 9.2"/><path d="M17.2 7.1 13.4 9.2"/><path d="M12 11.6v4.2"/></svg>`;
   const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || "");
   const SHORTCUT_LABEL = IS_MAC ? "⌥⌘G" : "Ctrl+Alt+G";
+  const ORDER = 2;
   let button = null;
 
   function makeButton() {
     const b = document.createElement("button");
     b.type = "button";
     b.setAttribute("data-t3-graph-launcher", "");
+    b.dataset.order = String(ORDER);
     b.title = `T3 Graph: live map of your agents (${SHORTCUT_LABEL})`;
     b.setAttribute("aria-label", "Open T3 Graph");
     b.innerHTML = `${ICON}<span style="flex:1;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Graph</span><kbd style="font:inherit;font-size:11px;opacity:.55;flex:none">${SHORTCUT_LABEL}</kbd>`;
@@ -269,12 +273,25 @@
     button.style.opacity = open ? "1" : ".88";
   }
 
+  function launcherRow(footer) {
+    let row = footer.querySelector(":scope > [data-t3-launchers]");
+    if (!row) {
+      row = document.createElement("div");
+      row.setAttribute("data-t3-launchers", "");
+      row.style.cssText = "display:flex;flex-direction:column;gap:2px";
+      footer.prepend(row);
+    }
+    return row;
+  }
+
   function ensureButton() {
     const footer = document.querySelector('[data-slot="sidebar-footer"]');
     if (!footer) return;
-    if (button && footer.contains(button)) return;
     if (!button) button = makeButton();
-    footer.prepend(button);
+    const row = launcherRow(footer);
+    if (row.contains(button)) return;
+    const after = [...row.children].find((el) => Number(el.dataset.order) > ORDER);
+    row.insertBefore(button, after || null);
     syncButton();
   }
 
