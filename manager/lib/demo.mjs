@@ -162,6 +162,7 @@ export function createDemo(store) {
 
   const t3 = {
     conn,
+    scratchRoots: () => [],
     async shell() {
       return { projects, threads };
     },

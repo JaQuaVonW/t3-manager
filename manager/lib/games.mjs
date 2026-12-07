@@ -53,26 +53,51 @@ function threadView(t) {
   };
 }
 
+const samePath = (a, b) => path.resolve(String(a)).toLowerCase() === path.resolve(String(b)).toLowerCase();
+const inside = (child, parent) => {
+  const rel = path.relative(path.resolve(String(parent)), path.resolve(String(child)));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+};
+
+// T3 Code's "No project": a project titled No project rooted at <T3 Code home>/scratch, where every
+// chat gets its own folder. Projects opened on one of those folders are scratch space too.
+export function isScratchProject(project, scratchRoots = []) {
+  const root = project.workspaceRoot ?? project.root ?? null;
+  if (root && scratchRoots.some((s) => samePath(root, s) || inside(root, s))) return true;
+  if (project.projectIcon?.name === "message-square-dashed" && project.title === "No project") return true;
+  return /^scratch-\d{4}-\d{2}-\d{2}\b/i.test(String(project.title ?? ""));
+}
+
 // This computer's T3 Code, reduced to what the page and the other computers need: live projects
 // and their top-level threads.
-export function fromShell(shell) {
+export function fromShell(shell, { scratchRoots = [] } = {}) {
   const projects = (shell?.projects ?? [])
     .filter((p) => !p.archivedAt && !p.deletedAt)
-    .map((p) => ({ id: p.id, title: p.title, root: p.workspaceRoot ?? null, updatedAt: ms(p.updatedAt) ?? 0 }));
+    .map((p) => ({
+      id: p.id,
+      title: p.title,
+      root: p.workspaceRoot ?? null,
+      updatedAt: ms(p.updatedAt) ?? 0,
+      scratch: isScratchProject(p, scratchRoots),
+      gitRemote: p.repositoryIdentity?.webUrl ? normalizeRemote(p.repositoryIdentity.webUrl) : null,
+    }));
   const threads = (shell?.threads ?? []).filter((t) => !t.deletedAt && isTopLevel(t)).map(threadView);
   return { projects, threads };
 }
 
 // "git@github.com:Owner/Repo.git" and "https://github.com/owner/repo" both read "github.com/owner/repo".
+export function normalizeRemote(url) {
+  const m = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?\/?$/i.exec(String(url || "").trim());
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
 export function gitRemote(root) {
   if (!root) return null;
   const text = readText(path.join(root, ".git", "config"), 20_000);
   if (!text) return null;
   const block = /\[remote "origin"\]([\s\S]*?)(?:\n\[|$)/.exec(text);
   const url = block && /\n\s*url\s*=\s*(\S+)/.exec(block[1])?.[1];
-  if (!url) return null;
-  const m = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?\/?$/i.exec(url.trim());
-  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+  return url ? normalizeRemote(url) : null;
 }
 
 const folderName = (root) => (root ? path.basename(String(root).replace(/[\\/]+$/, "").replace(/\\/g, "/")) : "");
@@ -100,11 +125,13 @@ const tagThread = (t, source) => ({ ...t, computerId: source.computer.id, comput
 export function buildGames(sources, saved, { hasData = () => false } = {}) {
   const entries = [];
   for (const source of sources) {
-    const known = new Set(source.projects.map((p) => p.id));
-    for (const project of source.projects) {
+    const real = source.projects.filter((p) => !p.scratch);
+    const known = new Set(real.map((p) => p.id));
+    for (const project of real) {
       entries.push({ source, project, threads: source.threads.filter((t) => t.projectId === project.id).map((t) => tagThread(t, source)) });
     }
-    source.loose = source.threads.filter((t) => !known.has(t.projectId)).map((t) => tagThread(t, source));
+    // No project chats, scratch folders and threads in no project at all: sorted by their summaries.
+    source.loose = source.threads.filter((t) => !known.has(t.projectId)).map((t) => ({ ...tagThread(t, source), scratch: true }));
   }
 
   // Union-find over shared names.
@@ -159,8 +186,8 @@ export function buildGames(sources, saved, { hasData = () => false } = {}) {
   if (loose.length) {
     games.push({
       id: LOOSE_ID,
-      t3Title: "Threads outside projects",
-      title: "Threads outside projects",
+      t3Title: "No project",
+      title: "No project",
       root: null,
       localRoot: null,
       projectId: null,
@@ -168,7 +195,7 @@ export function buildGames(sources, saved, { hasData = () => false } = {}) {
       places: [],
       hidden: false,
       stage: null,
-      key: "threads-outside-projects",
+      key: "no-project",
       threads: loose,
       working: loose.filter((t) => t.status === "working").length,
       needsYou: loose.filter((t) => t.status === "needs-you").length,

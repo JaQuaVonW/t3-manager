@@ -9,7 +9,7 @@ Two companion tools for [T3 Code](https://github.com/pingdotgg/t3code), the app 
 | [**T3 Manager**](manager/) | A studio view over T3 Code. Every project becomes a game with a plain-English history of what its agents did, a progress checklist and its memory. Roles such as an Advertiser or an Analyst work on your games on a schedule, each as a normal T3 Code thread, and report back. |
 | [**T3 Graph**](graph/) | A live node graph of the agents running in T3 Code right now: projects, agents, subagents, the files they're editing and the tools they're calling. |
 
-Both open inside the T3 Code desktop app, from **Manager** and **Graph** buttons at the bottom of its sidebar. T3 Manager also works across computers: point each one at the same OneDrive, Dropbox, Google Drive or iCloud folder and every computer shows the games and agent work of all of them.
+Both open inside the T3 Code desktop app, from **Manager** and **Graph** buttons at the bottom of its sidebar. T3 Manager sorts No project chats into the right game and moves them into that game's project in T3 Code, and it works across computers: point each one at the same private GitHub repo and every computer shows the games and agent work of all of them.
 
 ![T3 Manager](docs/manager.png)
 

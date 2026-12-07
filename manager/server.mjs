@@ -11,8 +11,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { createStore, APP_DIR, syncedFolderSuggestions } from "./lib/store.mjs";
+import { createStore, APP_DIR } from "./lib/store.mjs";
 import { createComputers } from "./lib/computers.mjs";
+import { createSorter } from "./lib/sorter.mjs";
+import { createGitSync } from "./lib/gitsync.mjs";
 import { createT3 } from "./lib/t3.mjs";
 import { createLlm } from "./lib/llm.mjs";
 import { createDigest } from "./lib/digest.mjs";
@@ -130,6 +132,9 @@ const agents = createAgents({
   defaultComputerFor,
 });
 
+const sorter = createSorter({ store, t3, getGames });
+const gitsync = createGitSync({ store, onSynced: () => rebuild() });
+
 // A new assignment runs here when the game is in this computer's T3 Code, and otherwise on the
 // computer that has it and was on most recently.
 function defaultComputerFor(gameId) {
@@ -178,7 +183,7 @@ function publishSnapshot() {
   if (!live.local) return;
   try {
     computers.publish({
-      projects: live.local.projects.map((p) => ({ ...p, ...folderInfo(p.root) })),
+      projects: live.local.projects.map((p) => (p.scratch ? p : { ...p, ...folderInfo(p.root), gitRemote: p.gitRemote ?? folderInfo(p.root).gitRemote })),
       threads: live.local.threads,
     });
   } catch (error) {
@@ -202,7 +207,9 @@ async function pollLoop() {
     try {
       const shell = await t3.shell();
       live.shell = shell;
-      live.local = fromShell(shell);
+      const local = fromShell(shell, { scratchRoots: t3.scratchRoots() });
+      for (const p of local.projects) if (!p.scratch && !p.gitRemote) p.gitRemote = folderInfo(p.root).gitRemote;
+      live.local = local;
       live.lastShellAt = Date.now();
       ok = true;
     } catch {
@@ -213,6 +220,7 @@ async function pollLoop() {
       if (ok) {
         publishSnapshot();
         await agents.reconcile(live.shell);
+        await sorter.tick();
       }
       if (Date.now() - lastDigestAt > 60_000) {
         lastDigestAt = Date.now();
@@ -303,6 +311,8 @@ function stateView() {
       lastShellAt: live.lastShellAt,
     },
     summaries: digest.status(),
+    sorting: sorter.status(),
+    sync: gitsync.status(),
     agents: { enabled: store.config.agents.enabled, running: agents.listRuns({ limit: 100 }).filter((r) => r.status === "running").length },
     games: live.games.map(gameCard),
     roles: agents.listRoles().map(({ body, dir, ...r }) => ({ ...r, shelfCount: r.shelf.length, shelf: undefined })),
@@ -316,7 +326,7 @@ function gameView(id) {
   if (!game) return null;
   const { scan, memory } = getScan(game, { fresh: true });
   const sheet = digest.gameDigest(game.id);
-  const threads = game.threads.map((t) => ({ ...t, digest: digest.threadDigest(t.id) }));
+  const threads = game.threads.map((t) => ({ ...t, digest: digest.threadDigest(t.id), movedFrom: sorter.movedTo(t.id) ? "No project" : null }));
   // Documents and Claude Code memory in the game's folder on other computers: names only, since
   // the files themselves are on that computer.
   const docs = scan.docs.map((d) => ({ ...d, computerName: null }));
@@ -457,15 +467,21 @@ const settingsView = () => ({
   home: store.home,
   memoryDirs,
   computer: store.computer,
-  shared: { folder: store.shared, on: Boolean(store.config.sharedFolder) },
-  suggestions: syncedFolderSuggestions(),
+  shared: { folder: store.shared, on: Boolean(store.config.sharedFolder || store.config.sync?.repo) },
+  sync: gitsync.status(),
   computers: computers.list(live.local ? { projects: live.local.projects.length, threads: live.local.threads.length } : null),
 });
 route("GET", "/api/settings", () => settingsView());
-route("PUT", "/api/settings", ({ body }) => {
-  const { computerName, sharedFolder, ...rest } = body ?? {};
+route("PUT", "/api/settings", async ({ body }) => {
+  const { computerName, sharedFolder, syncRepo, ...rest } = body ?? {};
   if (typeof computerName === "string" && computerName.trim() !== store.computer.name) store.renameComputer(computerName);
-  if (sharedFolder !== undefined) {
+  if (typeof syncRepo === "string" || syncRepo === null) {
+    const wanted = String(syncRepo ?? "").trim();
+    if (wanted !== (store.config.sync?.repo ?? "")) {
+      if (wanted) await gitsync.setup(wanted);
+      else await gitsync.stop();
+    }
+  } else if (sharedFolder !== undefined) {
     const wanted = String(sharedFolder ?? "").trim();
     const current = store.config.sharedFolder ?? "";
     if (path.resolve(wanted || store.home) !== path.resolve(current || store.home)) store.setSharedFolder(wanted || null);
@@ -479,6 +495,7 @@ route("PUT", "/api/settings", ({ body }) => {
   digest.pump();
   return settingsView();
 });
+route("POST", "/api/sync", async () => (await gitsync.sync({ interactive: true }), gitsync.status()));
 route("DELETE", "/api/computers/:id", ({ params }) => (computers.forget(params.id), rebuild(), { ok: true }));
 
 const PAGE = path.join(APP_DIR, "public", "index.html");
@@ -504,6 +521,7 @@ const server = http.createServer(async (req, res) => {
     try {
       const body = req.method === "GET" ? {} : await readBody(req);
       const result = await r.handler({ params: m.groups ?? {}, query: url.searchParams, body });
+      if (req.method !== "GET") gitsync.soon();
       if (result && typeof result === "object" && "status" in result && "error" in result && Object.keys(result).length === 2) {
         return send(res, result.status, { error: result.error });
       }
@@ -528,11 +546,11 @@ function openBrowser(address) {
 async function runCheck() {
   console.log(`T3 Manager ${VERSION} check`);
   console.log(`Data folder:  ${store.home}`);
-  console.log(`Studio data:  ${store.shared}${store.config.sharedFolder ? " (shared)" : ""}`);
+  console.log(`Studio data:  ${store.shared}${store.config.sync?.repo ? ` (syncs through ${store.config.sync.repo})` : store.config.sharedFolder ? " (shared folder)" : ""}`);
   console.log(`Computer:     ${store.computer.name}${computers.others().length ? `, sharing with ${computers.others().map((o) => o.name).join(", ")}` : ""}`);
   try {
     const shell = await t3.shell();
-    const games = buildGames([{ computer: store.computer, local: true, ...fromShell(shell) }], store.games());
+    const games = buildGames([{ computer: store.computer, local: true, ...fromShell(shell, { scratchRoots: t3.scratchRoots() }) }], store.games());
     console.log(`T3 Code:      ${t3.conn.origin} (token from ${t3.conn.tokenSource})`);
     console.log(`Games:        ${games.length}`);
     for (const g of games.slice(0, 30)) console.log(`  ${g.title.padEnd(32)} ${String(g.threads.length).padStart(4)} threads  ${g.localRoot ?? ""}`);
@@ -607,6 +625,7 @@ server.on("listening", () => {
   log(`T3 Manager ${VERSION}${DEMO ? " (demo)" : ""} at ${address}${PARENT ? ` (started by T3 Code, pid ${PARENT})` : ""}`);
   log(`Data folder: ${store.home}`);
   startLoops();
+  gitsync.start();
   if (args.open) openBrowser(address);
 });
 

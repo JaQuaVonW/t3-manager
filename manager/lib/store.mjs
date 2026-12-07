@@ -6,8 +6,8 @@
 //   token              T3 Code read-only token for this computer's T3 Code
 //   manager.log        output when T3 Code starts T3 Manager
 //
-// Studio data lives in the shared folder when one is set (a folder OneDrive, Dropbox, Google Drive
-// or iCloud keeps the same on every computer), and next to the local data otherwise:
+// Studio data lives in studio/ when the studio syncs through a GitHub repo (studio/ is a clone of
+// it), in the shared folder when one is set instead, and next to the local data otherwise:
 //   games/<id>.json        per-game settings you change in the app (name, stage, hidden, kind)
 //   assignments/<id>.json  which role works on which game, on which computer, on what schedule
 //   roles/<id>/            ROLE.md (the job) and shelf/ (the research the role reads every run)
@@ -25,13 +25,17 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { readJson, writeJson, log, IS_WINDOWS, IS_MAC } from "./util.mjs";
+import { readJson, writeJson, log } from "./util.mjs";
 
 export const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const DEFAULT_CONFIG = {
+  version: 2,
   port: 7788,
-  sharedFolder: null, // studio data shared between computers; the local data folder when empty
+  sync: {
+    repo: null, // GitHub repo the studio syncs through, such as "you/t3-studio"; studio data lives in a clone of it
+  },
+  sharedFolder: null, // a folder some other tool keeps the same on every computer, used when sync.repo is empty
   t3: {
     url: null, // T3 Code server address; read from ~/.t3/userdata/server-runtime.json when empty
     home: null, // T3 Code home folder; T3CODE_HOME or ~/.t3 when empty
@@ -45,7 +49,7 @@ export const DEFAULT_CONFIG = {
     gameModel: "sonnet",
     command: null, // for engine "command": a program that reads the prompt on stdin and prints the reply
     env: {}, // extra environment for the summary command, such as {"CLAUDE_CONFIG_DIR": "..."}
-    concurrency: 2,
+    concurrency: 4,
     gameRefreshMinutes: 20,
   },
   agents: {
@@ -54,49 +58,14 @@ export const DEFAULT_CONFIG = {
     missedRunGraceHours: 6, // a run missed while T3 Manager was closed still starts if it is this recent
     runTimeoutHours: 6,
   },
+  sorting: {
+    moveChats: true, // move No project chats into their game's project in T3 Code once summarized
+  },
   claudeConfigDirs: [], // extra Claude Code config folders to read project memory from
   newGameFolder: null, // where New game makes folders; the home folder when empty
 };
 
 const SHARED_DIRS = ["games", "assignments", "roles", "notes", "runs", "cache/threads", "cache/games", "computers"];
-
-// Folders that sync services keep the same on every computer, as places to put the shared folder.
-export function syncedFolderSuggestions() {
-  const home = os.homedir();
-  const found = [];
-  const add = (label, root) => {
-    if (root && fs.existsSync(root) && !found.some((f) => f.root === root)) found.push({ label, root, folder: path.join(root, "T3 Manager") });
-  };
-  if (IS_WINDOWS) {
-    add("OneDrive", process.env.OneDriveConsumer);
-    add("OneDrive", process.env.OneDrive);
-    add("OneDrive (work or school)", process.env.OneDriveCommercial);
-  }
-  if (IS_MAC) {
-    const cloud = path.join(home, "Library", "CloudStorage");
-    try {
-      for (const name of fs.readdirSync(cloud)) {
-        const label = name.startsWith("OneDrive") ? "OneDrive" : name.startsWith("GoogleDrive") ? "Google Drive" : name.startsWith("Dropbox") ? "Dropbox" : name.startsWith("iCloud") ? "iCloud Drive" : name;
-        add(label, name.startsWith("GoogleDrive") ? path.join(cloud, name, "My Drive") : path.join(cloud, name));
-      }
-    } catch {
-      // no CloudStorage folder
-    }
-    add("iCloud Drive", path.join(home, "Library", "Mobile Documents", "com~apple~CloudDocs"));
-  }
-  try {
-    for (const name of fs.readdirSync(home)) {
-      if (/^OneDrive\b/i.test(name)) add("OneDrive", path.join(home, name));
-      if (/^Dropbox\b/i.test(name)) add("Dropbox", path.join(home, name));
-      if (/^Google Drive$/i.test(name)) add("Google Drive", path.join(home, name));
-      if (/^iCloudDrive$/i.test(name)) add("iCloud Drive", path.join(home, name));
-    }
-  } catch {
-    // unreadable home
-  }
-  if (IS_WINDOWS) for (const drive of ["G:", "H:", "I:"]) add("Google Drive", path.join(`${drive}\\`, "My Drive"));
-  return found;
-}
 
 // Copies every file under `from` that `to` doesn't have yet. Existing files in `to` win.
 function mergeInto(from, to) {
@@ -164,8 +133,14 @@ export function createStore(homeArg) {
     return out;
   };
 
-  let config = merge(DEFAULT_CONFIG, readJson(local("config.json"), {}));
-  if (!fs.existsSync(local("config.json"))) writeJson(local("config.json"), config);
+  const saved = readJson(local("config.json"), null);
+  let config = merge(DEFAULT_CONFIG, saved ?? {});
+  // An unversioned settings file holds 2 here as a written-out default, not a choice; it gets the current default.
+  if (saved && !saved.version && saved.summaries?.concurrency === 2) config.summaries.concurrency = DEFAULT_CONFIG.summaries.concurrency;
+  if (!saved || !saved.version) {
+    config.version = DEFAULT_CONFIG.version;
+    writeJson(local("config.json"), config);
+  }
 
   // This computer: a random id made once, and a name (the computer's own name unless renamed).
   // A data folder copied over from another computer gets a new id, so the two never share one.
@@ -179,7 +154,7 @@ export function createStore(homeArg) {
   }
   const self = () => ({ id: computer.id, name: computer.name || os.hostname(), platform: process.platform });
 
-  const sharedRoot = () => (config.sharedFolder ? path.resolve(config.sharedFolder) : home);
+  const sharedRoot = () => (config.sync?.repo ? local("studio") : config.sharedFolder ? path.resolve(config.sharedFolder) : home);
   const p = (...parts) => path.join(sharedRoot(), ...parts);
 
   function prepareShared() {
@@ -214,7 +189,7 @@ export function createStore(homeArg) {
       return self();
     },
     saveConfig(patch) {
-      const { sharedFolder, ...rest } = patch ?? {};
+      const { sharedFolder, sync, ...rest } = patch ?? {};
       config = merge(config, rest);
       writeJson(local("config.json"), config);
       return config;
@@ -231,10 +206,22 @@ export function createStore(homeArg) {
       if (folder && !path.isAbsolute(String(folder))) throw new Error("Give the shared folder's full path.");
       fs.mkdirSync(target, { recursive: true });
       const copied = mergeInto(sharedRoot(), target);
-      config = { ...config, sharedFolder: folder ? target : null };
+      config = { ...config, sharedFolder: folder ? target : null, sync: { ...config.sync, repo: null } };
       writeJson(local("config.json"), config);
       prepareShared();
       log(`Studio data is in ${sharedRoot()}${copied ? ` (copied ${copied} files from this computer)` : ""}.`);
+      return { folder: sharedRoot(), copied };
+    },
+    // Switches the studio data to the clone of a sync repo (already cloned into studio/), copying in
+    // what this computer has that the clone lacks. A null repo brings the data back to this computer.
+    setSyncRepo(repo) {
+      const from = sharedRoot();
+      const target = repo ? local("studio") : home;
+      fs.mkdirSync(target, { recursive: true });
+      const copied = mergeInto(from, target);
+      config = { ...config, sync: { ...config.sync, repo: repo || null }, ...(repo ? { sharedFolder: null } : {}) };
+      writeJson(local("config.json"), config);
+      prepareShared();
       return { folder: sharedRoot(), copied };
     },
 

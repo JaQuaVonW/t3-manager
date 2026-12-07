@@ -19,24 +19,27 @@ A studio view over T3 Code. Every T3 Code project shows up on its own, sorted in
 
 Nothing has to be set up by hand.
 
-- **Projects.** Every project in T3 Code shows up. The game summary decides whether a project is a game; projects that aren't (tools, websites, shared engines, scratch space) are listed under **Other projects**. **Not a game** and **It's a game** on a project's page override that call.
-- **Threads elsewhere.** Threads in other projects, and threads outside any project, are summarized too. When one worked on a game, it also shows up in that game's history.
-- **Games found in threads.** When threads work on a game that has no project yet, that game appears on its own, marked "found in threads", with its own history and progress. **Create project** gives it a folder and a T3 Code project so roles can be assigned to it.
+- **Projects.** Every project in T3 Code shows up. The game summary decides whether a project is a game; projects that aren't (tools, websites, shared engines) are listed under **Other projects**. **Not a game** and **It's a game** on a project's page override that call.
+- **No project chats.** T3 Code's No project and its scratch folders (one per No project chat, named like `scratch-2026-11-17-63ab`) are not games. Their chats sit together under **No project**, and each one is summarized like any other thread. The summary names the game a chat was about; the chat then shows in that game's history.
+- **Chats move into their game's project.** When a summarized No project chat's game has a project in this computer's T3 Code, T3 Manager moves the chat into that project, the same as **Move to project** in T3 Code: it keeps its messages and carries on in the game's folder. A chat moves once it has stopped working, since T3 Code doesn't move a thread mid-turn. Its history entry says it was moved from No project. Settings has a switch to turn this off.
+- **Threads in other projects.** Threads in projects that aren't games are summarized too. When one worked on a game, it also shows up in that game's history.
+- **Games found in threads.** When chats work on a game that has no project yet, that game appears on its own, marked "found in threads", with its own history and progress. **Create project** gives it a folder and a T3 Code project; its chats then move into it.
 - **New game.** The **+** next to Games makes a folder (in your home folder, or the folder set in Settings) and adds it to T3 Code with `t3 project add`.
 
 ## Several computers
 
-T3 Manager on each of your computers shows one studio: every game, thread, note, role and report from all of them. A game you only worked on from one computer shows on the others with its history and progress.
+T3 Manager on each of your computers shows one studio: every game, thread, note, role and report from all of them. A game you only worked on from one computer shows on the others with its history and progress. The computers stay in step through a private GitHub repo.
 
-**Set it up.** On each computer, open **Settings**, give the computer a name, and set **Shared folder** to the same folder in a service that keeps folders the same on every computer: OneDrive, Dropbox, Google Drive or iCloud Drive. Settings offers the ones it finds, such as `OneDrive\T3 Manager`. Saving moves this computer's studio data into that folder and keeps whatever other computers already put there.
+**Set it up.** On each computer, open **Settings**, give the computer a name, and set **Sync through GitHub repo** to the same repo, such as `you/t3-studio`. If the repo doesn't exist and the GitHub CLI (`gh`) is signed in, T3 Manager makes it as a private repo; otherwise make it at github.com/new first (private, empty). Git talks to GitHub with the sign-in it already has on that computer. Saving clones the repo into `studio/` in this computer's data folder and moves this computer's studio data into it; whatever other computers already pushed stays.
 
 **How it works.**
 
-- Each computer reads its own T3 Code and writes what it has (its projects, their threads, the names of the documents in each game folder and its git remote) to its own file in the shared folder. It does this when something changes, at most every 20 seconds, and every two minutes so the others know it's on. A computer counts as on when it wrote in the last 10 minutes.
+- Every two minutes, and a few seconds after you change something, T3 Manager commits what changed in `studio/`, merges what the other computers pushed, and pushes. **Sync now** in Settings does it at once.
+- Each computer reads its own T3 Code and writes what it has (its projects, their threads, the names of the documents in each game folder and its git remote) to its own snapshot file: when something changes, at most every 20 seconds, and every ten minutes so the others know it's on. A computer counts as on when its snapshot is under 25 minutes old.
 - Projects on different computers that share a folder name, a project title or a git remote are one game. Its page lists each computer it's on, with the folder there.
 - Each thread is summarized by the computer it ran on, since only that computer's T3 Code has its transcript. The others read the summary.
 - One computer keeps each game's summary sheet: of the computers that are on, the one with the game's latest thread. **Refresh summary** rebuilds it on the computer you press it on.
-- Notes, game settings, roles, assignments and run reports are shared. Each of these is its own file, so two computers don't rewrite the same file at the same time.
+- Notes, game settings, roles, assignments and run reports are shared. Each of these is its own file, so two computers rarely change the same file; when they do, the version already on GitHub wins.
 - Documents and Claude Code memory from another computer are listed by name with the computer they're on. Their text stays on that computer. **Open thread** works for threads on the computer you're using.
 
 **Roles run on one computer.** Each assignment has a **Runs on** computer, which needs the game's project in its T3 Code. That computer starts the scheduled runs; the others show them. A new assignment runs on the computer you make it on when that computer has the game, and otherwise on the computer that has it. **Run now** starts the run on the computer you press it on when that computer has the game.
@@ -139,7 +142,9 @@ This computer's own data is in `~/.t3-manager` unless `T3_MANAGER_HOME` or `--ho
 | `manager.log` | Output when T3 Code starts it |
 | `server.log` | Output when started at sign-in |
 
-Studio data is in the shared folder when one is set, and in the same folder as above otherwise:
+This computer's data folder also holds `moved.json` (the No project chats it moved into projects) and `token-operate` (the T3 Code token for moving them).
+
+Studio data is in `studio/` inside that folder when the studio syncs through GitHub (a clone of the repo), in `sharedFolder` when that's set instead, and in the data folder itself otherwise:
 
 | Path | What it holds |
 | --- | --- |
@@ -157,7 +162,9 @@ The Settings page edits `config.json`:
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `sharedFolder` | empty | Folder for studio data shared with your other computers. Change it in Settings, which moves the data. |
+| `sync.repo` | empty | GitHub repo the studio syncs through, as `owner/name` or a full URL. Change it in Settings, which clones the repo and moves the data. |
+| `sharedFolder` | empty | A folder another tool keeps the same on every computer, used for studio data when `sync.repo` is empty |
+| `sorting.moveChats` | `true` | Moves summarized No project chats into their game's project in T3 Code |
 | `t3.url` | found automatically | T3 Code server address, read from `~/.t3/userdata/server-runtime.json` when empty |
 | `t3.cli` | found automatically | Path to the `t3` CLI (`~/.t3/bin/t3`) |
 | `summaries.enabled` | `true` | Turns summaries on or off |
@@ -165,7 +172,7 @@ The Settings page edits `config.json`:
 | `summaries.threadModel` / `gameModel` | `haiku` / `sonnet` | Models for thread and game summaries |
 | `summaries.command` | empty | For `command`: a program that reads the prompt on stdin and prints the reply |
 | `summaries.env` | `{}` | Extra environment for the summary engine, such as `CLAUDE_CONFIG_DIR` for another Claude account |
-| `summaries.concurrency` | `2` | Summaries run at once |
+| `summaries.concurrency` | `4` | Summaries run at once |
 | `agents.enabled` | `true` | Scheduled runs on or off |
 | `agents.maxConcurrentRuns` | `2` | Role runs at once |
 | `agents.missedRunGraceHours` | `6` | Catch-up window for runs missed while closed |
@@ -176,3 +183,7 @@ The Settings page edits `config.json`:
 ## Security
 
 T3 Manager listens on 127.0.0.1 only. It refuses requests addressed to any other host name and changes nothing for a request without its own header, so other web pages can't drive it. Shown inside another page, it renders only when that page is T3 Code or another page served from this computer; anywhere else it stays blank. The file viewer opens only files inside a game's folder, a Claude Code memory folder, or T3 Manager's data folder.
+
+It uses two T3 Code tokens, both issued with the `t3` CLI and kept in this computer's data folder: `token` reads projects and threads (`orchestration:read`), and `token-operate` (`orchestration:read` and `orchestration:operate`, label `t3-manager-sort`) moves No project chats into projects. `t3 auth session list` shows both and `t3 auth session revoke <id>` ends one.
+
+The studio repo holds your notes, roles, reports, summaries and the titles of your threads, so keep it private.

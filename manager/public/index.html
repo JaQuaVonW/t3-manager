@@ -771,7 +771,7 @@ function renderStudio() {
     html += `<div class="card link gamecard" data-href="#/game/${encodeURIComponent(g.id)}">
       <div class="top">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
       <h3>${esc(g.title)}</h3>
-      <div class="pitch">${esc(g.pitch || (g.threadCount ? `Reading ${g.threadCount} threads (${g.summarized} done)` : "No agent work yet."))}</div>
+      <div class="pitch">${esc(g.pitch || (g.threadCount ? `Summarizing: ${g.summarized} of ${plural(g.threadCount, "thread")} done.` : "No agent work yet."))}</div>
       ${progressBar(g.progress)}
       <div class="meta foot"><span class="status">${icon("threads")}${g.threadCount}</span>${g.assignmentCount ? `<span class="status">${icon("bot")}${g.assignmentCount}${g.nextRunAt ? ` · next ${until(g.nextRunAt)}` : ""}</span>` : ""}${g.places?.some((p) => !p.local) ? onComputer(placeNames(g)) : ""}${g.hidden ? "<span>hidden</span>" : ""}</div>
     </div>`;
@@ -805,7 +805,8 @@ async function renderGame(main, force) {
   }
   const g = gameCache;
   const sheet = g.sheet;
-  const tabs = [
+  if (g.loose) gameTab = "history"; // No project is a pile of chats: history is all it has
+  const tabs = g.loose ? [["history", "Chats", g.threads.length]] : [
     ["overview", "Overview"],
     ["progress", "Progress", sheet?.progress?.length],
     ["history", "History", g.threads.length + g.runs.filter((r) => r.status !== "skipped").length],
@@ -814,7 +815,7 @@ async function renderGame(main, force) {
     ["files", "Files", g.docs.length],
   ];
   const tabName = tabs.find((t) => t[0] === gameTab)?.[1] ?? "Overview";
-  topbar([`<a class="crumb" href="#/">Studio</a>`, `${badge(g.title, g.id)} <a class="crumb" href="#/game/${encodeURIComponent(g.id)}" data-tab-reset>${esc(g.title)}</a>`, tabName], `<button class="btn" data-act="refresh">${icon("refresh")}Refresh summary</button>`);
+  topbar([`<a class="crumb" href="#/">Studio</a>`, `${badge(g.title, g.id)} <a class="crumb" href="#/game/${encodeURIComponent(g.id)}" data-tab-reset>${esc(g.title)}</a>`, tabName], g.loose ? "" : `<button class="btn" data-act="refresh">${icon("refresh")}Refresh summary</button>`);
   let body = "";
   if (gameTab === "overview") body = gameOverview(g);
   else if (gameTab === "progress") body = gameProgress(g);
@@ -828,7 +829,7 @@ async function renderGame(main, force) {
       <div class="grow">
         <h1>${esc(g.title)}</h1>
         <div class="meta" style="margin-top:8px">
-          <select id="stage" style="width:auto;height:28px;padding:2px 8px;font-size:13px" title="Stage">${stages.map((s) => `<option value="${s}" ${(g.stageSetByOwner ? g.stage : "") === s ? "selected" : ""}>${s ? s : g.stage && !g.stageSetByOwner ? `${g.stage} (from summary)` : "Stage: auto"}</option>`).join("")}</select>
+          <select id="stage" class="${g.loose ? "hidden" : ""}" style="width:auto;height:28px;padding:2px 8px;font-size:13px" title="Stage">${stages.map((s) => `<option value="${s}" ${(g.stageSetByOwner ? g.stage : "") === s ? "selected" : ""}>${s ? s : g.stage && !g.stageSetByOwner ? `${g.stage} (from summary)` : "Stage: auto"}</option>`).join("")}</select>
           ${g.needsYou ? `<span class="status warn">${icon("shield")}${g.needsYou} need${g.needsYou > 1 ? "" : "s"} you</span>` : ""}
           ${g.working ? `<span class="status info">${icon("spin")}${g.working} working</span>` : ""}
           <span>Active ${ago(g.lastActivity)} ago</span>
@@ -839,7 +840,7 @@ async function renderGame(main, force) {
       <div class="row">${g.loose ? "" : `<button class="btn ghost" data-act="rename">Rename</button>${g.auto ? "" : `<button class="btn ghost" data-act="set-kind" data-kind="${g.kind === "game" ? "other" : "game"}">${g.kind === "game" ? "Not a game" : "It's a game"}</button>`}<button class="btn ghost" data-act="hide">${g.hidden ? "Unhide" : "Hide"}</button>`}</div>
     </div>
     ${g.auto ? `<div class="card" style="margin-top:18px"><div class="row" style="align-items:flex-start"><div class="grow"><b>Found in your threads.</b> <span class="muted">T3 Manager made this game from ${g.threadCount} thread${g.threadCount === 1 ? "" : "s"} in other projects. Give it a folder and a T3 Code project so agents can work on it.</span></div><button class="btn primary" data-act="create-project">Create project</button><button class="btn ghost" data-act="set-kind" data-kind="other">Not a game</button></div></div>` : ""}
-    ${g.loose ? `<div class="card" style="margin-top:18px"><span class="muted">Threads that aren't in any T3 Code project, such as scratch threads. The ones that worked on a game also show up under that game.</span></div>` : ""}
+    ${g.loose ? `<div class="card" style="margin-top:18px"><span class="muted">Chats in T3 Code's No project and its scratch folders. Each one that worked on a game also shows under that game${state.sorting?.on ? ", and moves into the game's project in T3 Code once it's summarized" : ""}.</span></div>` : ""}
     <div class="tabs">${tabs.map(([id, label, n]) => `<button data-tab="${id}" class="${gameTab === id ? "on" : ""}">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
     ${body}</div>`;
   $("#stage", main).onchange = async (e) => {
@@ -908,7 +909,7 @@ function gameHistory(g) {
         <div class="d">${esc(fmtDate(e.at))}</div>
         <div>
           <div class="h">${esc(d?.headline || t.title)}</div>
-          <div class="sub"><span>${d ? esc(d.kind) : t.local === false ? `summary comes from ${esc(t.computerName)}` : "not summarized yet"}</span>${threadStatus(t)}${t.local === false && t.computerName ? onComputer(t.computerName) : ""}${t.scheduled ? "<span>scheduled</span>" : ""}${t.fromProject ? `<span>in ${esc(t.fromProject)}</span>` : ""}${!t.fromProject && d?.game && g.kind !== "game" ? `<span>about ${esc(d.game)}</span>` : ""}</div>
+          <div class="sub"><span>${d ? esc(d.kind) : t.local === false ? `summary comes from ${esc(t.computerName)}` : "not summarized yet"}</span>${threadStatus(t)}${t.local === false && t.computerName ? onComputer(t.computerName) : ""}${t.scheduled ? "<span>scheduled</span>" : ""}${t.fromProject ? `<span>in ${esc(t.fromProject)}</span>` : ""}${t.movedFrom ? `<span>moved here from ${esc(t.movedFrom)}</span>` : ""}${!t.fromProject && d?.game && g.kind !== "game" ? `<span>about ${esc(d.game)}</span>` : ""}</div>
           <div class="more hidden">
             ${d?.details?.length ? `<ul class="bullets">${d.details.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
             ${d?.decisions?.length ? `<p><b>Decided:</b> ${d.decisions.map(esc).join("; ")}</p>` : ""}
@@ -1121,14 +1122,15 @@ async function renderSettings(main) {
   main.innerHTML = `<div class="page"><h1 style="margin-bottom:22px">Settings</h1>
   <div class="card" style="margin-bottom:12px">
     <div class="label">Computers</div>
-    <p class="small" style="margin-top:0">Every computer that uses the same shared folder sees the games, history, notes, roles and reports of all of them. Set the same folder on each computer. Each computer still reads its own T3 Code, and each scheduled role runs on one computer.</p>
+    <p class="small" style="margin-top:0">Every computer that syncs through the same private GitHub repo sees the games, history, notes, roles and reports of all of them. Each computer still reads its own T3 Code, and each scheduled role runs on one computer.</p>
     <div class="row" style="align-items:flex-start">
       <div class="field" style="width:240px"><label>This computer's name</label><input type="text" id="s-pcname" value="${esc(s.computer.name)}"></div>
-      <div class="field grow"><label>Shared folder</label><input type="text" id="s-shared" value="${esc(c.sharedFolder || "")}" placeholder="Not shared: studio data stays on this computer">
-        <div class="help">A folder that OneDrive, Dropbox, Google Drive or iCloud keeps the same on every computer. Studio data moves into it when you save, and what's already there from other computers stays.${s.suggestions.length ? ` Use: ${s.suggestions.map((x) => `<a href="#" class="crumb" data-suggest="${esc(x.folder)}">${esc(x.label)}</a>`).join(" · ")}` : ""}</div>
+      <div class="field grow"><label>Sync through GitHub repo</label><input type="text" id="s-repo" value="${esc(c.sync?.repo || "")}" placeholder="you/t3-studio">
+        <div class="help">A private repo for T3 Manager's data, given as owner/name. Use the same one on every computer. If it doesn't exist yet and the GitHub CLI (gh) is signed in, T3 Manager makes it, private; otherwise make it at github.com/new first. Git uses the GitHub sign-in it already has on this computer.</div>
       </div>
     </div>
-    ${s.computers.length > 1 || c.sharedFolder ? `<div style="margin-top:4px">${computersRows}</div>` : ""}
+    ${s.sync.on ? `<p class="small ${s.sync.lastError ? "bad" : "muted"}" style="margin:0 0 10px">${s.sync.lastError ? `Sync problem: ${esc(s.sync.lastError)}` : s.sync.lastSyncAt ? `Synced ${ago(s.sync.lastSyncAt)} ago with <span class="mono">${esc(s.sync.repo)}</span>. It syncs every two minutes and a few seconds after you change something.` : "Syncing…"} <a href="#" class="crumb" id="s-syncnow">Sync now</a></p>` : ""}
+    ${s.computers.length > 1 || s.sync.on ? `<div style="margin-top:4px">${computersRows}</div>` : ""}
   </div>
   <div class="two">
     <div>
@@ -1145,6 +1147,7 @@ async function renderSettings(main) {
         <div class="field"><label>Engine</label><select id="s-engine">${["claude", "codex", "command"].map((e) => `<option ${c.summaries.engine === e ? "selected" : ""} value="${e}">${{ claude: "Claude Code (claude -p)", codex: "Codex (codex exec)", command: "Custom command" }[e]}</option>`).join("")}</select></div>
         <div class="row" style="align-items:flex-start"><div class="field grow"><label>Thread model</label><input type="text" id="s-tmodel" value="${esc(c.summaries.threadModel || "")}"></div><div class="field grow"><label>Game model</label><input type="text" id="s-gmodel" value="${esc(c.summaries.gameModel || "")}"></div><div class="field" style="width:100px"><label>At once</label><input type="number" min="1" max="6" id="s-conc" value="${esc(c.summaries.concurrency)}"></div></div>
         <div class="field"><label>Custom command</label><input type="text" id="s-cmd" value="${esc(c.summaries.command || "")}" placeholder="Reads the prompt on stdin, prints the reply"></div>
+        <div class="row" style="margin-bottom:14px;flex-wrap:nowrap;align-items:flex-start"><button class="switch ${c.sorting?.moveChats ? "on" : ""}" id="s-move" style="margin-top:2px"></button><div><div>Move No project chats into their game's project</div><div class="help" style="margin-top:2px">Once a No project chat is summarized and its game has a project in this computer's T3 Code, T3 Manager moves it there, the same as Move to project in T3 Code.${state.sorting?.moved ? ` ${plural(state.sorting.moved, "chat")} moved so far.` : ""}${state.sorting?.lastError ? ` Last problem: ${esc(state.sorting.lastError)}` : ""}</div></div></div>
         <div class="field" style="margin-bottom:0"><label>Extra environment (JSON)</label><input type="text" id="s-env" class="mono" value="${esc(JSON.stringify(c.summaries.env || {}))}"><div class="help">Such as {"CLAUDE_CONFIG_DIR": "${isWin ? "C:\\\\Users\\\\you\\\\.claude-acct2" : "/Users/you/.claude-work"}"} to summarize with another Claude account.</div></div>
       </div>
     </div>
@@ -1175,11 +1178,13 @@ async function renderSettings(main) {
     </div>
   </div></div>`;
   $("#s-sum-on", main).onclick = (e) => e.currentTarget.classList.toggle("on");
-  for (const el of main.querySelectorAll("[data-suggest]"))
-    el.onclick = (e) => {
-      e.preventDefault();
-      $("#s-shared", main).value = el.dataset.suggest;
-    };
+  $("#s-move", main).onclick = (e) => e.currentTarget.classList.toggle("on");
+  $("#s-syncnow", main)?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    const r = await act(() => api("POST", "/api/sync"));
+    if (r) toast(r.lastError ? `Sync problem: ${r.lastError}` : "Synced");
+    await refreshAll();
+  });
   for (const el of main.querySelectorAll("[data-forget]"))
     el.onclick = async () => {
       if (!(await ask({ title: "Remove this computer?", text: "It stops showing here. Its runs and summaries stay in the history. If it opens T3 Manager again with this folder, it comes back.", ok: "Remove", danger: true }))) return;
@@ -1529,11 +1534,14 @@ async function onAct(el, e) {
       },
       agents: { maxConcurrentRuns: Number($("#s-maxruns").value) || 1, missedRunGraceHours: Number($("#s-grace").value) || 0, runTimeoutHours: Number($("#s-timeout").value) || 6 },
       claudeConfigDirs: $("#s-claudedirs").value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+      sorting: { moveChats: $("#s-move").classList.contains("on") },
       newGameFolder: $("#s-newfolder").value.trim() || null,
       computerName: $("#s-pcname").value.trim(),
-      sharedFolder: $("#s-shared").value.trim() || null,
+      syncRepo: $("#s-repo").value.trim() || null,
     };
-    const ok = await act(() => api("PUT", "/api/settings", body), "Settings saved");
+    const syncing = body.syncRepo !== (state.sync?.repo ?? null);
+    if (syncing && body.syncRepo) toast(`Connecting to ${body.syncRepo}…`);
+    const ok = await act(() => api("PUT", "/api/settings", body), syncing && body.syncRepo ? `Syncing through ${body.syncRepo}` : "Settings saved");
     if (ok) {
       document.activeElement?.blur();
       await refreshAll();

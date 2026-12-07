@@ -98,8 +98,10 @@ export function createDigest({ store, t3, llm, getGames, scanGame }) {
     });
   }
 
-  function queueSheet(gameId, reportsFor, priority = false) {
-    if ((pendingByGame.get(gameId) ?? 0) > 0) {
+  // A sheet normally waits for its game's queued thread summaries, so it reads them. `wait: false`
+  // builds it now from what's there (thread titles stand in for summaries not written yet).
+  function queueSheet(gameId, reportsFor, priority = false, wait = true) {
+    if (wait && (pendingByGame.get(gameId) ?? 0) > 0) {
       sheetWanted.set(gameId, reportsFor);
       return;
     }
@@ -167,6 +169,11 @@ ${body}`;
       .map(({ t, d }) => `${new Date(t.createdAt ?? t.updatedAt).toISOString().slice(0, 10)}  ${d.headline}${d.details.length ? ` (${d.details.join("; ")})` : ""}${d.decisions.length ? ` Decided: ${d.decisions.join("; ")}.` : ""}${d.open.length ? ` Open: ${d.open.join("; ")}.` : ""}`)
       .join("\n")
       .slice(-40_000);
+    const unsummarized = game.threads
+      .filter((t) => !threadDigest(t.id))
+      .slice(0, 60)
+      .map((t) => `${new Date(t.createdAt ?? t.updatedAt).toISOString().slice(0, 10)}  "${t.title}"${t.lastMessage ? `: ${t.lastMessage}` : ""}`)
+      .join("\n");
     const reportText = reports
       .slice(0, 8)
       .map((r) => `${new Date(r.startedAt).toISOString().slice(0, 10)}  ${r.roleName}: ${r.report?.summary ?? r.reply ?? r.status}`)
@@ -188,7 +195,7 @@ ${context.text || "(none found in the game's folder)"}
 
 === Agent threads, oldest first ===
 ${threadText || "(none summarized yet)"}
-
+${unsummarized ? `\n=== Threads not summarized yet: title and the agent's last line ===\n${unsummarized}\n` : ""}
 === Recent agent role reports ===
 ${reportText || "(none)"}`;
     const answer = await llm.ask(prompt, { model: store.config.summaries.gameModel, timeoutMs: 8 * 60 * 1000 });
@@ -244,8 +251,11 @@ ${reportText || "(none)"}`;
       const ageMin = sheet ? (Date.now() - sheet.at) / 60000 : Infinity;
       const { context } = scanGame(game);
       const stale = !sheet || sheet.fingerprint !== fingerprintFor(game, context.fingerprint, reports);
-      // A first sheet waits for the game's threads; later ones refresh at most every gameRefreshMinutes.
-      if (force || !sheet || (stale && ageMin >= (s.gameRefreshMinutes ?? 20))) queueSheet(game.id, reportsFor, force);
+      // A game with only a few threads waits for their summaries; one with many gets a first sheet
+      // right away from its documents and thread titles. Later sheets refresh at most every
+      // gameRefreshMinutes.
+      if (!sheet && pendingThreads > 4) queueSheet(game.id, reportsFor, true, false);
+      else if (force || !sheet || (stale && ageMin >= (s.gameRefreshMinutes ?? 20))) queueSheet(game.id, reportsFor, force);
     }
   }
 

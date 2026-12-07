@@ -3,16 +3,16 @@
 // Each computer writes computers/<its id>/snapshot.json in the shared folder: its name, when it
 // last wrote, and the projects and threads its T3 Code has, with each project's documents and git
 // remote. The other computers read it to show those games and threads. A computer writes only its
-// own snapshot: when something changed (at most every 20 seconds), and every two minutes so the
+// own snapshot: when something changed (at most every 20 seconds), and every ten minutes so the
 // others know it's on.
 
 import fs from "node:fs";
 import path from "node:path";
 import { readJson, writeJson, hash } from "./util.mjs";
 
-const HEARTBEAT_MS = 2 * 60_000;
+const HEARTBEAT_MS = 10 * 60_000;
 const MIN_GAP_MS = 20_000; // while agents work their threads change every few seconds; sync services upload every write
-const ONLINE_MS = 10 * 60_000; // a computer counts as on when it wrote this recently
+const ONLINE_MS = 25 * 60_000; // a computer counts as on when it wrote this recently
 
 export function createComputers({ store }) {
   let lastHash = null;
