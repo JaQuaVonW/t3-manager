@@ -11,7 +11,7 @@ import path from "node:path";
 import { IS_WINDOWS, run, extractJson } from "./util.mjs";
 
 export function createLlm(store) {
-  const workDir = store.path("cache", "llm");
+  const workDir = store.local("llm");
   fs.mkdirSync(workDir, { recursive: true });
 
   const settings = () => store.config.summaries;

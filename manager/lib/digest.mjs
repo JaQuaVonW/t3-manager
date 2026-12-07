@@ -1,6 +1,7 @@
 // Plain-English summaries: one per agent thread, and a status sheet per game built from the
-// game's documents, its notes and every thread summary. Results are cached in the data folder, so
-// each thread is summarized once and again only after it changes.
+// game's documents, its notes and every thread summary. Results are cached in the studio data, so
+// each thread is summarized once and again only after it changes. A thread is summarized by the
+// computer it ran on (only that computer's T3 Code has its transcript); the others read the result.
 
 import fs from "node:fs";
 import { readJson, writeJson, hash, log } from "./util.mjs";
@@ -116,7 +117,7 @@ export function createDigest({ store, t3, llm, getGames, scanGame }) {
     const transcript = await t3.transcript(thread.id);
     const body = compactTranscript(transcript);
     if (!body.trim()) {
-      writeJson(threadFile(thread.id), { threadId: thread.id, gameId: game.id, sourceUpdatedAt: thread.updatedAt, headline: thread.title, details: [], decisions: [], open: [], kind: "other", empty: true, createdAt: thread.createdAt, at: Date.now() });
+      writeJson(threadFile(thread.id), { threadId: thread.id, gameId: game.id, computerId: store.computer.id, sourceUpdatedAt: thread.updatedAt, headline: thread.title, details: [], decisions: [], open: [], kind: "other", empty: true, createdAt: thread.createdAt, at: Date.now() });
       return;
     }
     const prompt = `You summarize one agent thread for the owner of a game project. The owner wants to know what got done without reading code.
@@ -143,6 +144,7 @@ ${body}`;
     writeJson(threadFile(thread.id), {
       threadId: thread.id,
       gameId: game.id,
+      computerId: store.computer.id,
       sourceUpdatedAt: thread.updatedAt,
       createdAt: thread.createdAt,
       headline: String(j.headline || thread.title).slice(0, 160),
@@ -197,6 +199,7 @@ ${reportText || "(none)"}`;
     writeJson(gameFile(game.id), {
       gameId: game.id,
       at: Date.now(),
+      builtOn: store.computer.name,
       fingerprint: fingerprintFor(game, context.fingerprint, reports),
       isGame: j.isGame !== false,
       pitch: String(j.pitch ?? ""),
@@ -220,20 +223,22 @@ ${reportText || "(none)"}`;
 
   // Queues whatever is out of date: threads that changed since their summary (once they settle),
   // then the game sheet when its inputs changed and the last one is old enough.
-  function refresh(games, { force = false, reportsFor = () => [] } = {}) {
+  // `buildsSheet(game)` says whether this computer keeps that game's sheet (one computer does).
+  function refresh(games, { force = false, reportsFor = () => [], buildsSheet = () => true } = {}) {
     const s = store.config.summaries;
     if (!s.enabled) return;
     for (const game of games) {
       if (game.hidden) continue;
       let pendingThreads = 0;
       for (const thread of game.threads) {
-        if (thread.status === "working" || thread.status === "needs-you") continue;
+        if (!thread.local || thread.status === "working" || thread.status === "needs-you") continue;
         const d = threadDigest(thread.id);
         if (d && d.sourceUpdatedAt >= thread.updatedAt) continue;
         pendingThreads++;
         queueThread(game, thread);
       }
       if (game.loose) continue; // threads outside projects get summaries, not a sheet
+      if (!force && !buildsSheet(game)) continue;
       const sheet = gameDigest(game.id);
       const reports = reportsFor(game.id);
       const ageMin = sheet ? (Date.now() - sheet.at) / 60000 : Infinity;
@@ -246,7 +251,7 @@ ${reportText || "(none)"}`;
 
   function forceGame(game, reportsFor) {
     for (const thread of game.threads) {
-      if (thread.status === "working") continue;
+      if (!thread.local || thread.status === "working") continue;
       const d = threadDigest(thread.id);
       if (!d || d.sourceUpdatedAt < thread.updatedAt) queueThread(game, thread, true);
     }

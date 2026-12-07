@@ -1,7 +1,7 @@
 // Made-up games and agents for `--demo`: lets you try T3 Manager without T3 Code, and is what the
 // screenshots in the README show. Nothing here touches T3 Code or a model.
 
-import { sleep } from "./util.mjs";
+import { sleep, writeJson } from "./util.mjs";
 
 const DAY = 86400_000;
 const now = Date.now();
@@ -86,6 +86,64 @@ const SHEETS = {
   },
 };
 
+// A second computer sharing the studio folder: Lava Rush is on both, Tiny Hero only on the laptop.
+const LAPTOP = { id: "demo-laptop", name: "Laptop", platform: "darwin" };
+const LAPTOP_PROJECTS = [
+  { id: "lp-lava", title: "Lava Rush", root: "/Users/demo/Games/Lava Rush", updatedAt: now - 8 * DAY, gitRemote: null },
+  { id: "lp-hero", title: "Tiny Hero", root: "/Users/demo/Games/Tiny Hero", updatedAt: now - DAY, gitRemote: null },
+];
+const LAPTOP_THREADS = [
+  ["lp-lava", "Lobby music and checkpoint sounds", 8, "Added lobby music and a sound for every checkpoint.", "audio"],
+  ["lp-hero", "Movement: run, wall jump, dash", 6, "Built running, wall jumps and a dash with a short cooldown.", "build"],
+  ["lp-hero", "World 1 map", 3, "Laid out World 1: eight levels, a shop and a boss gate.", "design"],
+  ["lp-hero", "Coin magnet upgrade", 1, "Added a coin magnet upgrade with three levels.", "build"],
+];
+const HERO_SHEET = {
+  isGame: true,
+  pitch: "A tiny platformer hero runs, wall-jumps and dashes through bite-size worlds.",
+  coreLoop: "Clear a level, collect coins, buy an upgrade, take on the next level.",
+  stage: "prototype",
+  progress: [["Movement", "done"], ["World 1 layout", "done"], ["Coin magnet", "done"], ["Boss 1", "not_started"], ["World 2", "not_started"]],
+  milestones: [[6, "Movement feels right"], [3, "World 1 laid out"]],
+  decisions: ["Dash has a short cooldown, no stamina bar"],
+  rules: [],
+  nextUp: ["Boss 1", "Shop screen"],
+};
+
+function seedLaptop(store) {
+  const threads = LAPTOP_THREADS.map(([projectId, title, daysAgo, , kind], i) => ({
+    id: `lt-${i}`,
+    projectId,
+    title,
+    status: "idle",
+    statusText: "done",
+    archived: false,
+    createdAt: now - daysAgo * DAY,
+    updatedAt: now - daysAgo * DAY + 2 * 3600_000,
+    model: "claude-opus-5-5",
+    provider: "claude",
+    scheduled: false,
+    lastMessage: LAPTOP_THREADS[i][3],
+    kind,
+  }));
+  const projects = LAPTOP_PROJECTS.map((p) => ({ ...p, docs: [{ rel: "README.md", kind: "design", title: p.title, size: 2400, modifiedAt: p.updatedAt }], memory: [] }));
+  const write = () => writeJson(store.path("computers", LAPTOP.id, "snapshot.json"), { computer: LAPTOP, at: Date.now() - 4 * 60_000, projects, threads });
+  write();
+  setInterval(write, 60_000).unref();
+  for (const t of threads) {
+    writeJson(store.path("cache", "threads", `${t.id}.json`), { threadId: t.id, computerId: LAPTOP.id, sourceUpdatedAt: t.updatedAt, createdAt: t.createdAt, headline: t.lastMessage, details: [], decisions: [], open: [], kind: t.kind, game: "", at: now });
+  }
+  writeJson(store.path("cache", "games", "tiny-hero.json"), {
+    gameId: "tiny-hero",
+    at: now - 3600_000,
+    builtOn: LAPTOP.name,
+    fingerprint: "demo",
+    ...HERO_SHEET,
+    progress: HERO_SHEET.progress.map(([name, state]) => ({ name, state, note: "" })),
+    milestones: HERO_SHEET.milestones.map(([d, text]) => ({ date: iso(now - d * DAY).slice(0, 10), text })),
+  });
+}
+
 export function createDemo(store) {
   const projects = PROJECTS.map((p) => ({ ...p, updatedAt: iso(now) }));
   const threads = THREADS.map(([projectId, title, daysAgo, , kind], i) => ({
@@ -159,13 +217,18 @@ export function createDemo(store) {
   };
 
   // Seed the demo's own data folder so the Agents and Schedule pages have something on them.
+  store.renameComputer("PC");
+  seedLaptop(store);
   if (store.assignments().length === 0) {
-    store.saveGames({});
-    store.saveAssignments([
-      { id: "demo-ads", roleId: "advertiser", gameId: "p-lava", task: "Run the Lava Rush Plays campaign. Keep 3 to 5 thumbnails on.", schedule: { type: "daily", time: "09:30", days: [0, 1, 2, 3, 4, 5, 6] }, spendCap: { amount: 20, unit: "ad credits", per: "day" }, enabled: true, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
-      { id: "demo-analyst", roleId: "analyst", gameId: "p-cafe", task: "Watch the first-5-minutes funnel and flag where players leave.", schedule: { type: "daily", time: "08:15", days: [1, 2, 3, 4, 5] }, spendCap: null, enabled: true, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
-      { id: "demo-thumbs", roleId: "thumbnail-artist", gameId: "p-lava", task: "Replace any thumbnail confirmed under the play-through target.", schedule: { type: "every", hours: 6 }, spendCap: null, enabled: false, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
-    ]);
+    const here = store.computer.id;
+    for (const a of [
+      { id: "demo-ads", roleId: "advertiser", gameId: "lava-rush", computer: here, task: "Run the Lava Rush Plays campaign. Keep 3 to 5 thumbnails on.", schedule: { type: "daily", time: "09:30", days: [0, 1, 2, 3, 4, 5, 6] }, spendCap: { amount: 20, unit: "ad credits", per: "day" }, enabled: true, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
+      { id: "demo-analyst", roleId: "analyst", gameId: "cafe-empire", computer: here, task: "Watch the first-5-minutes funnel and flag where players leave.", schedule: { type: "daily", time: "08:15", days: [1, 2, 3, 4, 5] }, spendCap: null, enabled: true, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
+      { id: "demo-thumbs", roleId: "thumbnail-artist", gameId: "lava-rush", computer: here, task: "Replace any thumbnail confirmed under the play-through target.", schedule: { type: "every", hours: 6 }, spendCap: null, enabled: false, model: "", provider: "", createdAt: now - 3 * DAY, lastSlot: now - 3600_000, lastRunId: null },
+      { id: "demo-hero-qa", roleId: "analyst", gameId: "tiny-hero", computer: LAPTOP.id, task: "Play World 1 and list anything that feels unfair.", schedule: { type: "daily", time: "18:00", days: [1, 3, 5] }, spendCap: null, enabled: true, model: "", provider: "", createdAt: now - 2 * DAY, lastSlot: now - 3600_000, lastRunId: null },
+    ]) {
+      store.saveAssignment(a);
+    }
   }
 
   return { t3, llm };

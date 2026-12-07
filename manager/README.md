@@ -24,6 +24,25 @@ Nothing has to be set up by hand.
 - **Games found in threads.** When threads work on a game that has no project yet, that game appears on its own, marked "found in threads", with its own history and progress. **Create project** gives it a folder and a T3 Code project so roles can be assigned to it.
 - **New game.** The **+** next to Games makes a folder (in your home folder, or the folder set in Settings) and adds it to T3 Code with `t3 project add`.
 
+## Several computers
+
+T3 Manager on each of your computers shows one studio: every game, thread, note, role and report from all of them. A game you only worked on from one computer shows on the others with its history and progress.
+
+**Set it up.** On each computer, open **Settings**, give the computer a name, and set **Shared folder** to the same folder in a service that keeps folders the same on every computer: OneDrive, Dropbox, Google Drive or iCloud Drive. Settings offers the ones it finds, such as `OneDrive\T3 Manager`. Saving moves this computer's studio data into that folder and keeps whatever other computers already put there.
+
+**How it works.**
+
+- Each computer reads its own T3 Code and writes what it has (its projects, their threads, the names of the documents in each game folder and its git remote) to its own file in the shared folder. It does this when something changes, at most every 20 seconds, and every two minutes so the others know it's on. A computer counts as on when it wrote in the last 10 minutes.
+- Projects on different computers that share a folder name, a project title or a git remote are one game. Its page lists each computer it's on, with the folder there.
+- Each thread is summarized by the computer it ran on, since only that computer's T3 Code has its transcript. The others read the summary.
+- One computer keeps each game's summary sheet: of the computers that are on, the one with the game's latest thread. **Refresh summary** rebuilds it on the computer you press it on.
+- Notes, game settings, roles, assignments and run reports are shared. Each of these is its own file, so two computers don't rewrite the same file at the same time.
+- Documents and Claude Code memory from another computer are listed by name with the computer they're on. Their text stays on that computer. **Open thread** works for threads on the computer you're using.
+
+**Roles run on one computer.** Each assignment has a **Runs on** computer, which needs the game's project in its T3 Code. That computer starts the scheduled runs; the others show them. A new assignment runs on the computer you make it on when that computer has the game, and otherwise on the computer that has it. **Run now** starts the run on the computer you press it on when that computer has the game.
+
+**A computer you no longer use** shows as off with when it was last seen. **Remove** in Settings takes it off the list; its runs and summaries stay in the history.
+
 ## Requirements
 
 - T3 Code running on the same computer (the desktop app or the `t3` server), with the `t3` CLI it installs.
@@ -106,24 +125,31 @@ Runs use the project's own permissions in T3 Code. For hands-off runs, set the p
 
 **Spending caps.** The agent is told its cap and what earlier runs reported spending, and T3 Manager skips a run once the reported spend for the day or week reaches the cap. The cap counts what agents report; it does not read your ad account.
 
-**Schedule.** Runs start while T3 Manager is running, which inside T3 Code means whenever T3 Code is open. A run missed while it was closed still starts if it falls inside the catch-up window (6 hours by default); older ones are recorded as skipped. **Agents on/off** on the Schedule page pauses every scheduled run.
+**Schedule.** Runs start on the assignment's computer while T3 Manager is running there, which inside T3 Code means whenever T3 Code is open. A run missed while it was closed still starts if it falls inside the catch-up window (6 hours by default); older ones are recorded as skipped. **Agents on/off** on the Schedule page pauses every scheduled run.
 
 ## Data folder
 
-`~/.t3-manager` unless `T3_MANAGER_HOME` or `--home` says otherwise.
+This computer's own data is in `~/.t3-manager` unless `T3_MANAGER_HOME` or `--home` says otherwise:
 
 | Path | What it holds |
 | --- | --- |
-| `config.json` | Settings |
-| `games.json` | Names, stages and hidden flags you set in the app |
-| `assignments.json` | Which role works on which game, and when |
-| `roles/<id>/` | `ROLE.md` and `shelf/` |
-| `notes/<game>.md` | Your notes for a game (the Memory tab edits these) |
-| `runs/<id>.json` | One record per run, with the message it got and its report |
-| `cache/` | Thread and game summaries |
+| `config.json` | Settings for this computer |
+| `computer.json` | This computer's id and name |
 | `token` | The read-only T3 Code token |
 | `manager.log` | Output when T3 Code starts it |
 | `server.log` | Output when started at sign-in |
+
+Studio data is in the shared folder when one is set, and in the same folder as above otherwise:
+
+| Path | What it holds |
+| --- | --- |
+| `games/<id>.json` | Name, stage, hidden flag and game-or-not you set for a game |
+| `assignments/<id>.json` | Which role works on which game, on which computer, and when |
+| `roles/<id>/` | `ROLE.md` and `shelf/` |
+| `notes/<game>.md` | Your notes for a game (the Memory tab edits these) |
+| `runs/<id>.json` | One record per run, with the computer it ran on, the message it got and its report |
+| `cache/threads/`, `cache/games/` | Thread and game summaries |
+| `computers/<id>/snapshot.json` | What each computer's T3 Code has |
 
 ## Settings
 
@@ -131,6 +157,7 @@ The Settings page edits `config.json`:
 
 | Key | Default | What it does |
 | --- | --- | --- |
+| `sharedFolder` | empty | Folder for studio data shared with your other computers. Change it in Settings, which moves the data. |
 | `t3.url` | found automatically | T3 Code server address, read from `~/.t3/userdata/server-runtime.json` when empty |
 | `t3.cli` | found automatically | Path to the `t3` CLI (`~/.t3/bin/t3`) |
 | `summaries.enabled` | `true` | Turns summaries on or off |

@@ -53,40 +53,119 @@ function threadView(t) {
   };
 }
 
-// Builds the project list from a T3 shell snapshot plus the settings saved in games.json.
-export function buildGames(shell, saved) {
+// This computer's T3 Code, reduced to what the page and the other computers need: live projects
+// and their top-level threads.
+export function fromShell(shell) {
+  const projects = (shell?.projects ?? [])
+    .filter((p) => !p.archivedAt && !p.deletedAt)
+    .map((p) => ({ id: p.id, title: p.title, root: p.workspaceRoot ?? null, updatedAt: ms(p.updatedAt) ?? 0 }));
+  const threads = (shell?.threads ?? []).filter((t) => !t.deletedAt && isTopLevel(t)).map(threadView);
+  return { projects, threads };
+}
+
+// "git@github.com:Owner/Repo.git" and "https://github.com/owner/repo" both read "github.com/owner/repo".
+export function gitRemote(root) {
+  if (!root) return null;
+  const text = readText(path.join(root, ".git", "config"), 20_000);
+  if (!text) return null;
+  const block = /\[remote "origin"\]([\s\S]*?)(?:\n\[|$)/.exec(text);
+  const url = block && /\n\s*url\s*=\s*(\S+)/.exec(block[1])?.[1];
+  if (!url) return null;
+  const m = /^(?:[a-z+]+:\/\/)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?\/?$/i.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+}
+
+const folderName = (root) => (root ? path.basename(String(root).replace(/[\\/]+$/, "").replace(/\\/g, "/")) : "");
+
+// The names a project is known by. Two projects that share any of them are the same game, on one
+// computer or across several: the same folder name, the same project title, or the same git repo.
+function matchKeys(project) {
+  const keys = [];
+  const folder = normalName(folderName(project.root));
+  const title = normalName(project.title);
+  if (folder.length >= 2) keys.push(`f:${folder}`);
+  if (title.length >= 2) keys.push(`f:${title}`);
+  if (project.gitRemote) keys.push(`g:${project.gitRemote}`);
+  return keys;
+}
+
+const tagThread = (t, source) => ({ ...t, computerId: source.computer.id, computerName: source.computer.name, local: source.local });
+
+// Builds the project list from every computer's T3 Code. `sources` is this computer's projects and
+// threads plus each other computer's snapshot:
+//   [{ computer: { id, name }, local, projects: [{ id, title, root, updatedAt, gitRemote }], threads }]
+// Projects that are the same game on several computers become one entry holding all their threads.
+// `saved` holds the settings you set per game; `hasData(id)` says whether an id already has notes,
+// settings or assignments, so a game keeps its id when another computer joins it.
+export function buildGames(sources, saved, { hasData = () => false } = {}) {
+  const entries = [];
+  for (const source of sources) {
+    const known = new Set(source.projects.map((p) => p.id));
+    for (const project of source.projects) {
+      entries.push({ source, project, threads: source.threads.filter((t) => t.projectId === project.id).map((t) => tagThread(t, source)) });
+    }
+    source.loose = source.threads.filter((t) => !known.has(t.projectId)).map((t) => tagThread(t, source));
+  }
+
+  // Union-find over shared names.
+  const parent = entries.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const owner = new Map();
+  entries.forEach((e, i) => {
+    for (const key of matchKeys(e.project)) {
+      if (owner.has(key)) parent[find(i)] = find(owner.get(key));
+      else owner.set(key, i);
+    }
+  });
+  const groups = new Map();
+  entries.forEach((e, i) => {
+    const root = find(i);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(e);
+  });
+
   const games = [];
-  const threads = (shell.threads ?? []).filter((t) => !t.deletedAt);
-  for (const project of shell.projects ?? []) {
-    if (project.archivedAt || project.deletedAt) continue;
-    const mine = threads.filter((t) => t.projectId === project.id && isTopLevel(t));
-    const settings = saved[project.id] ?? {};
-    const list = mine.map(threadView).sort((a, b) => b.updatedAt - a.updatedAt);
+  const taken = new Set();
+  for (const members of groups.values()) {
+    const activity = (e) => e.threads.reduce((max, t) => Math.max(max, t.updatedAt), e.project.updatedAt ?? 0);
+    members.sort((a, b) => Number(b.source.local) - Number(a.source.local) || activity(b) - activity(a));
+    const primary = members[0];
+    const localMember = members.find((m) => m.source.local) ?? null;
+    const candidates = [...new Set(members.map((m) => slugify(folderName(m.project.root) || m.project.title)).filter(Boolean))].sort();
+    let id = candidates.find((c) => hasData(c) && !taken.has(c)) ?? candidates.find((c) => !taken.has(c)) ?? `${candidates[0] || "project"}-${primary.project.id}`;
+    taken.add(id);
+    const settings = saved[id] ?? {};
+    const threads = members.flatMap((m) => m.threads).sort((a, b) => b.updatedAt - a.updatedAt);
     games.push({
-      id: project.id,
-      t3Title: project.title,
-      title: settings.name || project.title,
-      root: project.workspaceRoot ?? null,
+      id,
+      t3Title: primary.project.title,
+      title: settings.name || primary.project.title,
+      root: primary.project.root,
+      localRoot: localMember?.project.root ?? null,
+      projectId: localMember?.project.id ?? null,
+      local: Boolean(localMember),
+      places: members.map((m) => ({ computerId: m.source.computer.id, computerName: m.source.computer.name, local: m.source.local, projectId: m.project.id, root: m.project.root, title: m.project.title })),
       hidden: Boolean(settings.hidden),
       stage: settings.stage ?? null,
-      key: settings.key || slugify(settings.name || project.title),
-      threads: list,
-      working: list.filter((t) => t.status === "working").length,
-      needsYou: list.filter((t) => t.status === "needs-you").length,
-      lastActivity: list.reduce((max, t) => Math.max(max, t.updatedAt), ms(project.updatedAt) ?? 0),
+      key: id,
+      threads,
+      working: threads.filter((t) => t.status === "working").length,
+      needsYou: threads.filter((t) => t.status === "needs-you").length,
+      lastActivity: Math.max(0, ...members.map(activity)),
     });
   }
-  const known = new Set(games.map((g) => g.id));
-  const loose = threads
-    .filter((t) => !known.has(t.projectId) && isTopLevel(t))
-    .map((t) => ({ ...threadView(t) }))
-    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  const loose = sources.flatMap((s) => s.loose ?? []).sort((a, b) => b.updatedAt - a.updatedAt);
   if (loose.length) {
     games.push({
       id: LOOSE_ID,
       t3Title: "Threads outside projects",
       title: "Threads outside projects",
       root: null,
+      localRoot: null,
+      projectId: null,
+      local: false,
+      places: [],
       hidden: false,
       stage: null,
       key: "threads-outside-projects",
@@ -148,6 +227,10 @@ export function organizeGames(projectGames, { saved, threadDigest, gameDigest })
       t3Title: a.name,
       title: settings.name || a.name,
       root: null,
+      localRoot: null,
+      projectId: null,
+      local: false,
+      places: [],
       hidden: Boolean(settings.hidden),
       stage: settings.stage ?? null,
       key: settings.key || slugify(settings.name || a.name),
@@ -289,7 +372,7 @@ export function claudeMemory(root, configDirs) {
 // Notes live in notes/<game>.md, named after the game or after its folder.
 export function notesFile(store, game) {
   const keys = [game.key];
-  if (game.root) keys.push(slugify(path.basename(game.root)));
+  if (game.root) keys.push(slugify(path.basename(String(game.root).replace(/\\/g, "/"))));
   for (const key of keys) {
     const file = store.path("notes", `${key}.md`);
     if (fs.existsSync(file)) return file;

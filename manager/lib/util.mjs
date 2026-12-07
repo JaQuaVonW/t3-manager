@@ -40,12 +40,29 @@ export function readJson(file, fallback) {
   }
 }
 
-// Writes through a temp file so a crash never leaves half a JSON file behind.
+const pause = (msec) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, msec);
+
+// Writes through a temp file so a crash never leaves half a JSON file behind. Sync services
+// (OneDrive, Dropbox) hold files open for a moment while they upload, so the swap retries.
 export function writeJson(file, value) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  const text = JSON.stringify(value, null, 2) + "\n";
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n");
-  fs.renameSync(tmp, file);
+  fs.writeFileSync(tmp, text);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      fs.renameSync(tmp, file);
+      return;
+    } catch (error) {
+      if (!["EPERM", "EBUSY", "EACCES"].includes(error.code)) throw error;
+      if (attempt >= 8) {
+        fs.writeFileSync(file, text);
+        fs.rmSync(tmp, { force: true });
+        return;
+      }
+      pause(150);
+    }
+  }
 }
 
 export function readText(file, max = Infinity) {

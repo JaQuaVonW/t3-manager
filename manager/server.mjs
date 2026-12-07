@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // T3 Manager: a studio view over T3 Code. Every project is a game with a plain-English history of
 // what its agents did, a progress sheet and its memory. Roles (Advertiser, Analyst, ...) work on
-// games on a schedule as T3 Code threads.
+// games on a schedule as T3 Code threads. Several computers can share one studio through a synced
+// folder: each shows the games and threads of all of them.
 //
 // Serves http://127.0.0.1:7788. No dependencies. Needs Node 18 or newer.
 
@@ -10,12 +11,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { createStore, APP_DIR } from "./lib/store.mjs";
+import { createStore, APP_DIR, syncedFolderSuggestions } from "./lib/store.mjs";
+import { createComputers } from "./lib/computers.mjs";
 import { createT3 } from "./lib/t3.mjs";
 import { createLlm } from "./lib/llm.mjs";
 import { createDigest } from "./lib/digest.mjs";
 import { createAgents } from "./lib/agents.mjs";
-import { buildGames, organizeGames, scanFolder, claudeConfigDirs, claudeMemory, notesFile, gatherContext } from "./lib/games.mjs";
+import { fromShell, gitRemote, buildGames, organizeGames, scanFolder, claudeConfigDirs, claudeMemory, notesFile, gatherContext } from "./lib/games.mjs";
 import { IS_WINDOWS, IS_MAC, log, sleep, readText, readJson } from "./lib/util.mjs";
 import { installStartup, removeStartup } from "./lib/startup.mjs";
 
@@ -80,22 +82,43 @@ if (DEMO) {
 // ---------------------------------------------------------------------------
 // Live state
 
-const live = { shell: null, projects: [], games: [], lastShellAt: 0 };
+const computers = createComputers({ store });
+const live = { shell: null, local: null, projects: [], games: [], lastShellAt: 0 };
 const scanCache = new Map(); // gameId -> { at, scan, memory, context }
 let memoryDirs = claudeConfigDirs(store.config.claudeConfigDirs);
 
+// Documents, memory and git remote of this computer's game folders. Only this computer can read them.
 function getScan(game, { fresh = false } = {}) {
+  const root = game.localRoot ?? null;
   const cached = scanCache.get(game.id);
-  if (!fresh && cached && Date.now() - cached.at < 60_000 && cached.root === game.root) return cached;
-  const scan = scanFolder(game.root);
-  const memory = claudeMemory(game.root, memoryDirs);
+  if (!fresh && cached && Date.now() - cached.at < 60_000 && cached.root === root) return cached;
+  const scan = scanFolder(root);
+  const memory = claudeMemory(root, memoryDirs);
   const context = gatherContext(store, game, scan, memory);
-  const entry = { at: Date.now(), root: game.root, scan, memory, context };
+  const entry = { at: Date.now(), root, scan, memory, context };
   scanCache.set(game.id, entry);
   return entry;
 }
 
+// What the other computers get to see of each local project folder. Rescanned every five minutes.
+const folderCache = new Map(); // root -> { at, info }
+function folderInfo(root) {
+  if (!root) return { gitRemote: null, docs: [], manifest: null, memory: [] };
+  const hit = folderCache.get(root);
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.info;
+  const scan = scanFolder(root);
+  const info = {
+    gitRemote: gitRemote(root),
+    docs: scan.docs.slice(0, 120).map(({ rel, kind, title, size, modifiedAt }) => ({ rel, kind, title, size, modifiedAt })),
+    manifest: scan.manifest,
+    memory: claudeMemory(root, memoryDirs).map(({ account, name, modifiedAt }) => ({ account, name, modifiedAt })),
+  };
+  folderCache.set(root, { at: Date.now(), info });
+  return info;
+}
+
 const getGames = () => live.games;
+const others = () => computers.others();
 
 const digest = createDigest({ store, t3, llm, getGames, scanGame: (game) => getScan(game) });
 const agents = createAgents({
@@ -104,14 +127,63 @@ const agents = createAgents({
   getGames,
   getGameSheet: (id) => digest.gameDigest(id),
   getScan: (game) => getScan(game).scan,
+  defaultComputerFor,
 });
 
-// Projects straight from T3 Code, then sorted into games, other projects and games found in threads.
+// A new assignment runs here when the game is in this computer's T3 Code, and otherwise on the
+// computer that has it and was on most recently.
+function defaultComputerFor(gameId) {
+  const game = live.games.find((g) => g.id === gameId);
+  if (!game || game.local) return store.computer.id;
+  const seen = new Map(others().map((o) => [o.id, o.seenAt]));
+  const place = [...(game.places ?? [])].sort((a, b) => (seen.get(b.computerId) ?? 0) - (seen.get(a.computerId) ?? 0))[0];
+  return place?.computerId ?? store.computer.id;
+}
+
+// One computer keeps each game's sheet: of the computers that are on, the one with the game's
+// latest thread, then one that has the game's project, then the lowest id.
+function sheetBuilder(game) {
+  const candidates = new Map();
+  const add = (id, activity, hasProject) => {
+    const c = candidates.get(id) ?? { id, activity: 0, hasProject: false };
+    c.activity = Math.max(c.activity, activity);
+    c.hasProject ||= hasProject;
+    candidates.set(id, c);
+  };
+  for (const p of game.places ?? []) add(p.computerId, 0, true);
+  for (const t of game.threads) if (t.computerId) add(t.computerId, t.updatedAt, false);
+  const online = new Set([store.computer.id, ...others().filter((o) => o.online).map((o) => o.id)]);
+  const ranked = [...candidates.values()].filter((c) => online.has(c.id)).sort((a, b) => b.activity - a.activity || Number(b.hasProject) - Number(a.hasProject) || a.id.localeCompare(b.id));
+  return ranked[0]?.id ?? store.computer.id;
+}
+const buildsSheet = (game) => sheetBuilder(game) === store.computer.id;
+
+// This computer's T3 Code plus every other computer's last snapshot, merged into games, other
+// projects and games found in threads.
 function rebuild() {
-  if (!live.shell) return;
   const saved = store.games();
-  live.projects = buildGames(live.shell, saved);
+  // An id keeps naming a game once something is stored under it.
+  const assigned = new Set(agents.assignments().map((a) => a.gameId));
+  const hasData = (id) => Boolean(saved[id] || assigned.has(id) || fs.existsSync(store.path("notes", `${id}.md`)) || fs.existsSync(store.path("cache", "games", `${id}.json`)));
+  const sources = [];
+  if (live.local) sources.push({ computer: store.computer, local: true, ...live.local });
+  for (const o of others()) {
+    sources.push({ computer: { id: o.id, name: o.name }, local: false, projects: o.snapshot.projects ?? [], threads: o.snapshot.threads ?? [] });
+  }
+  live.projects = buildGames(sources, saved, { hasData });
   live.games = organizeGames(live.projects, { saved, threadDigest: digest.threadDigest, gameDigest: digest.gameDigest });
+}
+
+function publishSnapshot() {
+  if (!live.local) return;
+  try {
+    computers.publish({
+      projects: live.local.projects.map((p) => ({ ...p, ...folderInfo(p.root) })),
+      threads: live.local.threads,
+    });
+  } catch (error) {
+    log(`Couldn't write this computer's snapshot to the shared folder: ${error.message}`);
+  }
 }
 
 const reportsFor = (gameId) => agents.listRuns({ gameId, limit: 12 }).filter((r) => r.status === "completed" && r.report);
@@ -126,20 +198,30 @@ function progressOf(sheet) {
 async function pollLoop() {
   let lastDigestAt = 0;
   while (true) {
+    let ok = false;
     try {
       const shell = await t3.shell();
       live.shell = shell;
-      rebuild();
+      live.local = fromShell(shell);
       live.lastShellAt = Date.now();
-      await agents.reconcile(shell);
+      ok = true;
+    } catch {
+      // the last known games stay on screen; the other computers' still update
+    }
+    try {
+      rebuild();
+      if (ok) {
+        publishSnapshot();
+        await agents.reconcile(live.shell);
+      }
       if (Date.now() - lastDigestAt > 60_000) {
         lastDigestAt = Date.now();
-        digest.refresh(live.games, { reportsFor });
+        digest.refresh(live.games, { reportsFor, buildsSheet });
       }
-      await sleep(4000);
     } catch (error) {
-      await sleep(5000); // the last known games stay on screen
+      log(`Update failed: ${error.message}`);
     }
+    await sleep(ok ? 4000 : 5000);
   }
 }
 
@@ -160,7 +242,7 @@ function gameCard(game) {
     id: game.id,
     title: game.title,
     t3Title: game.t3Title,
-    root: game.root,
+    root: game.localRoot ?? game.root,
     hidden: game.hidden,
     stage: game.stage || sheet?.stage || null,
     stageSetByOwner: Boolean(game.stage),
@@ -169,6 +251,8 @@ function gameCard(game) {
     auto: Boolean(game.auto),
     loose: Boolean(game.loose),
     canAssign: !game.auto && !game.loose,
+    local: Boolean(game.local),
+    places: game.places ?? [],
     routed: game.threads.filter((t) => t.fromProject).length,
     pitch: sheet?.pitch ?? null,
     progress: progressOf(sheet),
@@ -193,6 +277,8 @@ function assignmentView(a) {
     roleColor: role?.color ?? null,
     gameTitle: game?.title ?? "(game not in T3 Code)",
     scheduleText: agents.describeSchedule(a.schedule),
+    computerName: computers.nameOf(a.computer ?? store.computer.id) ?? "a computer that left the folder",
+    runsHere: (a.computer ?? store.computer.id) === store.computer.id,
     nextRunAt: a.enabled && a.schedule.type !== "manual" ? agents.nextSlot(a.schedule, a.lastSlot ?? a.createdAt) : null,
     lastRun: lastRun ? runView(lastRun) : null,
   };
@@ -206,6 +292,9 @@ function runView(r, { full = false } = {}) {
 function stateView() {
   return {
     app: { name: "T3 Manager", version: VERSION, home: store.home, demo: DEMO, platform: process.platform },
+    computer: store.computer,
+    computers: computers.list(live.local ? { projects: live.local.projects.length, threads: live.local.threads.length } : null),
+    shared: { folder: store.shared, on: Boolean(store.config.sharedFolder) },
     connection: {
       connected: Boolean(t3.conn.connected),
       origin: t3.conn.origin,
@@ -228,13 +317,25 @@ function gameView(id) {
   const { scan, memory } = getScan(game, { fresh: true });
   const sheet = digest.gameDigest(game.id);
   const threads = game.threads.map((t) => ({ ...t, digest: digest.threadDigest(t.id) }));
+  // Documents and Claude Code memory in the game's folder on other computers: names only, since
+  // the files themselves are on that computer.
+  const docs = scan.docs.map((d) => ({ ...d, computerName: null }));
+  const memoryList = memory.map((m) => ({ path: m.path, account: m.account, name: m.name, modifiedAt: m.modifiedAt, text: m.text, computerName: null }));
+  const snapshots = new Map(others().map((o) => [o.id, o.snapshot]));
+  for (const place of game.places ?? []) {
+    if (place.local) continue;
+    const project = snapshots.get(place.computerId)?.projects?.find((p) => p.id === place.projectId);
+    for (const d of project?.docs ?? []) if (!docs.some((x) => x.rel === d.rel)) docs.push({ ...d, path: null, computerName: place.computerName });
+    for (const m of project?.memory ?? []) memoryList.push({ ...m, path: null, text: null, computerName: place.computerName });
+  }
   return {
     ...gameCard(game),
     sheet,
+    sheetBuilder: computers.nameOf(sheetBuilder(game)),
     threads,
-    docs: scan.docs.map(({ path: p, ...d }) => ({ ...d, path: p })),
-    manifest: scan.manifest,
-    memory: memory.map((m) => ({ path: m.path, account: m.account, name: m.name, modifiedAt: m.modifiedAt, text: m.text })),
+    docs,
+    manifest: scan.manifest ?? (game.places ?? []).map((p) => snapshots.get(p.computerId)?.projects?.find((x) => x.id === p.projectId)?.manifest).find(Boolean) ?? null,
+    memory: memoryList,
     notes: readText(notesFile(store, game)) ?? "",
     notesPath: notesFile(store, game),
     assignments: agents.assignments().filter((a) => a.gameId === id).map(assignmentView),
@@ -247,8 +348,8 @@ function gameView(id) {
 function allowedPath(file) {
   const resolved = path.resolve(file);
   const within = (root) => root && (resolved === path.resolve(root) || resolved.startsWith(path.resolve(root) + path.sep));
-  if (within(store.home)) return true;
-  if (live.games.some((g) => within(g.root))) return true;
+  if (within(store.home) || within(store.shared)) return true;
+  if (live.games.some((g) => within(g.localRoot))) return true;
   return memoryDirs.some((d) => within(path.join(d, "projects")));
 }
 
@@ -292,11 +393,9 @@ route("GET", "/api/ping", () => ({ app: "t3-manager", version: VERSION }));
 route("GET", "/api/state", () => stateView());
 route("GET", "/api/games/:id", ({ params }) => gameView(params.id) ?? { status: 404, error: "No such game." });
 route("PUT", "/api/games/:id", ({ params, body }) => {
-  const games = store.games();
-  const cur = games[params.id] ?? {};
+  const cur = store.games()[params.id] ?? {};
   for (const k of ["name", "stage", "hidden", "kind"]) if (k in body) cur[k] = body[k] === "" ? null : body[k];
-  games[params.id] = cur;
-  store.saveGames(games);
+  store.saveGame(params.id, cur);
   rebuild();
   return gameView(params.id) ?? { ok: true };
 });
@@ -308,8 +407,8 @@ route("POST", "/api/games", async ({ body }) => {
   if (!safe) return { status: 400, error: "That name can't be a folder name." };
   const folder = path.resolve(String(body.folder || "").trim() || path.join(store.config.newGameFolder || os.homedir(), safe));
   fs.mkdirSync(folder, { recursive: true });
-  const existing = live.projects.find((p) => p.root && path.resolve(p.root) === folder);
-  if (existing) return { ok: true, folder, projectId: existing.id, existed: true };
+  const existing = live.projects.find((p) => p.localRoot && path.resolve(p.localRoot) === folder);
+  if (existing) return { ok: true, folder, projectId: existing.projectId, existed: true };
   const r = await t3.cli(["project", "add", folder, "--title", name], { timeoutMs: 60_000 });
   if (r.error && !r.cli) return { status: 400, error: `Couldn't run the t3 CLI: ${r.error.message}` };
   if (r.code !== 0) return { status: 400, error: (r.stderr || r.stdout || `t3 exited ${r.code}`).trim().split(/\r?\n/).slice(-2).join(" ") };
@@ -353,14 +452,34 @@ route("DELETE", "/api/assignments/:id", ({ params }) => (agents.deleteAssignment
 route("POST", "/api/assignments/:id/run", async ({ params }) => runView(await agents.startRun(params.id, "manual")));
 route("GET", "/api/runs/:id", ({ params }) => agents.getRun(params.id) ?? { status: 404, error: "No such run." });
 
-route("GET", "/api/settings", () => ({ config: store.config, home: store.home, memoryDirs }));
+const settingsView = () => ({
+  config: store.config,
+  home: store.home,
+  memoryDirs,
+  computer: store.computer,
+  shared: { folder: store.shared, on: Boolean(store.config.sharedFolder) },
+  suggestions: syncedFolderSuggestions(),
+  computers: computers.list(live.local ? { projects: live.local.projects.length, threads: live.local.threads.length } : null),
+});
+route("GET", "/api/settings", () => settingsView());
 route("PUT", "/api/settings", ({ body }) => {
-  const config = store.saveConfig(body ?? {});
+  const { computerName, sharedFolder, ...rest } = body ?? {};
+  if (typeof computerName === "string" && computerName.trim() !== store.computer.name) store.renameComputer(computerName);
+  if (sharedFolder !== undefined) {
+    const wanted = String(sharedFolder ?? "").trim();
+    const current = store.config.sharedFolder ?? "";
+    if (path.resolve(wanted || store.home) !== path.resolve(current || store.home)) store.setSharedFolder(wanted || null);
+  }
+  const config = store.saveConfig(rest);
   memoryDirs = claudeConfigDirs(config.claudeConfigDirs);
   scanCache.clear();
+  folderCache.clear();
+  publishSnapshot();
+  rebuild();
   digest.pump();
-  return { config, home: store.home, memoryDirs };
+  return settingsView();
 });
+route("DELETE", "/api/computers/:id", ({ params }) => (computers.forget(params.id), rebuild(), { ok: true }));
 
 const PAGE = path.join(APP_DIR, "public", "index.html");
 
@@ -409,12 +528,14 @@ function openBrowser(address) {
 async function runCheck() {
   console.log(`T3 Manager ${VERSION} check`);
   console.log(`Data folder:  ${store.home}`);
+  console.log(`Studio data:  ${store.shared}${store.config.sharedFolder ? " (shared)" : ""}`);
+  console.log(`Computer:     ${store.computer.name}${computers.others().length ? `, sharing with ${computers.others().map((o) => o.name).join(", ")}` : ""}`);
   try {
     const shell = await t3.shell();
-    const games = buildGames(shell, store.games());
+    const games = buildGames([{ computer: store.computer, local: true, ...fromShell(shell) }], store.games());
     console.log(`T3 Code:      ${t3.conn.origin} (token from ${t3.conn.tokenSource})`);
     console.log(`Games:        ${games.length}`);
-    for (const g of games.slice(0, 30)) console.log(`  ${g.title.padEnd(32)} ${String(g.threads.length).padStart(4)} threads  ${g.root ?? ""}`);
+    for (const g of games.slice(0, 30)) console.log(`  ${g.title.padEnd(32)} ${String(g.threads.length).padStart(4)} threads  ${g.localRoot ?? ""}`);
     if (games[0]?.threads[0]) {
       await t3.transcript(games[0].threads[0].id);
       console.log("Transcripts:  readable");

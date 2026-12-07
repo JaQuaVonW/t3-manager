@@ -2,7 +2,9 @@
 //
 // A role is a job: roles/<id>/ROLE.md holds its instructions, roles/<id>/shelf/ holds the research
 // it reads on every run. An assignment puts a role on a game with a schedule and an optional
-// spending cap. Each run starts a T3 Code thread in the game's project and waits for its report.
+// spending cap, and names the computer it runs on: that computer's T3 Manager starts each scheduled
+// run as a T3 Code thread in the game's project there and waits for its report. Reports land in the
+// studio data, so every computer sees them.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -50,10 +52,13 @@ function renderRole(meta, body) {
   return `---\n${lines.join("\n")}\n---\n\n${String(body || "").trim()}\n`;
 }
 
-export function createAgents({ store, t3, getGames, getGameSheet, getScan }) {
+export function createAgents({ store, t3, getGames, getGameSheet, getScan, defaultComputerFor = () => null }) {
   const rolesDir = () => store.path("roles");
   const runFile = (id) => store.path("runs", `${id}.json`);
-  const schemaFile = store.path("cache", "report-schema.json");
+  const schemaFile = store.local("report-schema.json");
+  const me = () => store.computer;
+  const runsHere = (a) => (a.computer ?? me().id) === me().id;
+  const ranHere = (r) => (r.computer?.id ?? me().id) === me().id;
   writeJson(schemaFile, REPORT_SCHEMA);
   const live = new Map(); // runId -> child process
 
@@ -154,6 +159,10 @@ export function createAgents({ store, t3, getGames, getGameSheet, getScan }) {
   // -- assignments ---------------------------------------------------------
 
   const assignments = () => store.assignments();
+  function updateAssignment(id, patch) {
+    const a = assignments().find((x) => x.id === id);
+    if (a) store.saveAssignment({ ...a, ...patch });
+  }
 
   function saveAssignment(input) {
     const list = assignments();
@@ -172,15 +181,15 @@ export function createAgents({ store, t3, getGames, getGameSheet, getScan }) {
     };
     if (!readRole(a.roleId)) throw new Error("Unknown role.");
     if (!a.gameId) throw new Error("Pick a game.");
+    a.computer = input.computer || existing?.computer || defaultComputerFor(a.gameId) || me().id;
     // A changed schedule starts counting from now, so it doesn't fire for slots already past.
     if (!existing || JSON.stringify(existing.schedule) !== JSON.stringify(a.schedule)) a.lastSlot = now;
-    const next = existing ? list.map((x) => (x.id === a.id ? a : x)) : [...list, a];
-    store.saveAssignments(next);
+    store.saveAssignment(a);
     return a;
   }
 
   function deleteAssignment(id) {
-    store.saveAssignments(assignments().filter((a) => a.id !== id));
+    store.deleteAssignment(id);
   }
 
   function normalizeSchedule(s) {
@@ -298,7 +307,7 @@ ${assignment.task?.trim() || "Do your job for this game."}
 ${spending}
 
 # The game
-- Folder: ${game.root ?? "(unknown)"}
+- Folder: ${game.localRoot ?? "(unknown)"}
 ${sheet?.pitch ? `- What it is: ${sheet.pitch}\n` : ""}${sheet?.stage || game.stage ? `- Stage: ${game.stage || sheet.stage}\n` : ""}${keyDocs.length ? `- Key documents in the folder:\n${keyDocs.map((l) => "  " + l).join("\n")}\n` : ""}
 # Your earlier reports on this game
 ${lastReports.join("\n") || "- None. This is your first run on this game."}
@@ -312,8 +321,9 @@ ${listed.length ? `\nMore shelf files, read them from disk when you need them:\n
 Return the structured report: summary (plain English: what you did and what happened), actions (one line per change you made), spend (amount and unit you spent this run, 0 if none), nextSteps, and needsAttention (anything the owner must do or decide, or an empty string).`;
   }
 
+  // Runs going on this computer.
   function runningCount() {
-    return listRuns({ limit: 500 }).filter((r) => r.status === "running").length;
+    return listRuns({ limit: 500 }).filter((r) => r.status === "running" && ranHere(r)).length;
   }
 
   async function startRun(assignmentId, trigger = "manual") {
@@ -324,6 +334,10 @@ Return the structured report: summary (plain English: what you did and what happ
     const game = getGames().find((g) => g.id === assignment.gameId);
     if (!game) throw new Error("This assignment's game isn't in T3 Code right now.");
     if (game.auto || game.loose) throw new Error("This game has no T3 Code project yet. Create one from the game's page first.");
+    if (!game.local || !game.projectId) {
+      const where = [...new Set((game.places ?? []).map((p) => p.computerName))].join(" and ");
+      throw new Error(`${game.title} isn't in T3 Code on this computer${where ? `. It's on ${where}; run it from there` : ""}.`);
+    }
     if (listRuns({ assignmentId, limit: 20 }).some((r) => r.status === "running")) throw new Error("A run for this assignment is still going.");
     const cap = assignment.spendCap;
     if (cap && cap.per !== "run" && spentSoFar(assignment, cap.per) >= cap.amount) {
@@ -341,6 +355,7 @@ Return the structured report: summary (plain English: what you did and what happ
       roleName: role.name,
       gameId: game.id,
       gameTitle: game.title,
+      computer: { id: me().id, name: me().name },
       trigger,
       title,
       status: "running",
@@ -353,12 +368,12 @@ Return the structured report: summary (plain English: what you did and what happ
       error: null,
     };
     saveRun(run);
-    store.saveAssignments(assignments().map((a) => (a.id === assignmentId ? { ...a, lastRunId: id } : a)));
+    updateAssignment(assignmentId, { lastRunId: id });
     log(`Starting ${role.name} on ${game.title} (${trigger}).`);
 
     const timeoutMs = (store.config.agents.runTimeoutHours || 6) * 3600_000;
     t3.launchThread({
-      projectId: game.id,
+      projectId: game.projectId,
       title,
       message,
       provider: assignment.provider || role.provider,
@@ -382,6 +397,7 @@ Return the structured report: summary (plain English: what you did and what happ
       roleName: role.name,
       gameId: game?.id ?? assignment.gameId,
       gameTitle: game?.title ?? "",
+      computer: { id: me().id, name: me().name },
       trigger,
       title: null,
       status: "skipped",
@@ -430,7 +446,7 @@ Return the structured report: summary (plain English: what you did and what happ
   async function reconcile(shell) {
     const threads = shell?.threads ?? [];
     for (const run of listRuns({ limit: 300 })) {
-      if (run.status !== "running") continue;
+      if (run.status !== "running" || !ranHere(run)) continue;
       const thread = threads.find((t) => (run.threadId && t.id === run.threadId) || t.title === run.title);
       if (thread && !run.threadId) {
         run.threadId = thread.id;
@@ -476,13 +492,13 @@ Return the structured report: summary (plain English: what you did and what happ
     try {
       const graceMs = (store.config.agents.missedRunGraceHours ?? 6) * 3600_000;
       for (const a of assignments()) {
-        if (!a.enabled || a.schedule.type === "manual") continue;
+        if (!a.enabled || a.schedule.type === "manual" || !runsHere(a)) continue;
         let slot = nextSlot(a.schedule, a.lastSlot ?? a.createdAt);
         if (!slot || slot > Date.now()) continue;
         // Several slots may have passed while T3 Manager was closed: only the latest counts.
         for (let next = nextSlot(a.schedule, slot); next && next <= Date.now(); next = nextSlot(a.schedule, next)) slot = next;
         if (runningCount() >= (store.config.agents.maxConcurrentRuns || 2)) break; // try again next tick
-        const mark = () => store.saveAssignments(assignments().map((x) => (x.id === a.id ? { ...x, lastSlot: slot } : x)));
+        const mark = () => updateAssignment(a.id, { lastSlot: slot });
         const role = readRole(a.roleId);
         const game = getGames().find((g) => g.id === a.gameId);
         if (Date.now() - slot > graceMs) {

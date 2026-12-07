@@ -54,6 +54,13 @@
   .bad { color: var(--error); }
   .info { color: var(--info); }
 
+  .places { margin-top: 10px; display: grid; gap: 4px; }
+  .place { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--secondary-label); min-width: 0; }
+  .place .who { color: var(--muted-foreground); white-space: nowrap; }
+  .place .path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .file.away { cursor: default; }
+  .file.away:hover { background: none; }
+
   /* Inside T3 Code, next to T3 Code's own sidebar */
   html.embedded { --sidebar-width: 15rem; }
 
@@ -321,6 +328,7 @@ const ICONS = {
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   threads: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>',
   bot: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   play: '<path d="m7 4 13 8-13 8z"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -476,6 +484,10 @@ function md(src) {
 }
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// Computer labels show only once more than one computer shares the studio.
+const multi = () => (state?.computers?.length ?? 1) > 1;
+const placeNames = (g) => [...new Set((g.places ?? []).map((p) => p.computerName))].join(", ");
+const onComputer = (name) => `<span class="status" title="On ${esc(name)}">${icon("monitor")}${esc(name)}</span>`;
 const stripFrontmatter = (text) => String(text ?? "").replace(/^---\n[\s\S]*?\n---\n?/, "");
 
 // ---------------------------------------------------------------------------
@@ -641,7 +653,7 @@ function renderSidebar() {
         (g) => `<a class="srow ${g.id === selected ? "on" : ""}" href="#/game/${encodeURIComponent(g.id)}">
       <div class="l1">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
       <div class="l2">${esc(g.title)}</div>
-      <div class="l3">${icon("threads")}<span class="t">${g.threadCount} thread${g.threadCount === 1 ? "" : "s"}${g.progress.pct != null ? ` · ${g.progress.pct}%` : ""}${g.assignmentCount ? ` · ${g.assignmentCount} agent${g.assignmentCount === 1 ? "" : "s"}` : ""}</span></div>
+      <div class="l3">${icon("threads")}<span class="t">${g.threadCount} thread${g.threadCount === 1 ? "" : "s"}${g.progress.pct != null ? ` · ${g.progress.pct}%` : ""}${g.assignmentCount ? ` · ${g.assignmentCount} agent${g.assignmentCount === 1 ? "" : "s"}` : ""}${multi() && !g.local && g.places?.length ? ` · on ${esc(placeNames(g))}` : ""}</span></div>
     </a>`,
       )
       .join("") || `<div class="dim small" style="padding:8px 10px">${q ? "No match." : "No games yet."}</div>`;
@@ -752,7 +764,7 @@ function renderStudio() {
   const others = state.games.filter((g) => g.kind !== "game" && (showHidden || !g.hidden));
   const notable = state.runs.filter((r) => r.report?.needsAttention || r.status === "needs-you" || r.status === "failed").slice(0, 4);
   topbar(["Studio"], `<button class="btn primary" data-act="new-game">${icon("plus")}New game</button>`);
-  let html = `<div class="page">${connectionBanner()}<div class="row" style="margin-bottom:20px"><h1 class="grow">Studio</h1><span class="muted small">${games.length} game${games.length === 1 ? "" : "s"}</span></div>`;
+  let html = `<div class="page">${connectionBanner()}<div class="row" style="margin-bottom:20px"><h1 class="grow">Studio</h1><span class="muted small">${games.length} game${games.length === 1 ? "" : "s"}${multi() ? ` · <a href="#/settings" class="crumb">${state.computers.length} computers</a>` : ""}</span></div>`;
   if (!games.length) return html + `<div class="empty"><h3>No games yet</h3><p>Every project you open in T3 Code shows up here, and games you work on from other threads are found on their own.</p></div></div>`;
   html += `<div class="grid">`;
   for (const g of games) {
@@ -761,7 +773,7 @@ function renderStudio() {
       <h3>${esc(g.title)}</h3>
       <div class="pitch">${esc(g.pitch || (g.threadCount ? `Reading ${g.threadCount} threads (${g.summarized} done)` : "No agent work yet."))}</div>
       ${progressBar(g.progress)}
-      <div class="meta foot"><span class="status">${icon("threads")}${g.threadCount}</span>${g.assignmentCount ? `<span class="status">${icon("bot")}${g.assignmentCount}${g.nextRunAt ? ` · next ${until(g.nextRunAt)}` : ""}</span>` : ""}${g.hidden ? "<span>hidden</span>" : ""}</div>
+      <div class="meta foot"><span class="status">${icon("threads")}${g.threadCount}</span>${g.assignmentCount ? `<span class="status">${icon("bot")}${g.assignmentCount}${g.nextRunAt ? ` · next ${until(g.nextRunAt)}` : ""}</span>` : ""}${g.places?.some((p) => !p.local) ? onComputer(placeNames(g)) : ""}${g.hidden ? "<span>hidden</span>" : ""}</div>
     </div>`;
   }
   html += `</div>`;
@@ -772,6 +784,14 @@ function renderStudio() {
 
 // ---------------------------------------------------------------------------
 // One game
+
+function placesBlock(g) {
+  const places = g.places ?? [];
+  if (!multi() || !places.length) return g.root ? `<div class="path" style="margin-top:8px">${esc(g.root)}</div>` : "";
+  return `<div class="places">${places
+    .map((p) => `<div class="place">${icon("monitor")}<span class="who">${esc(p.computerName)}${p.local ? " (this computer)" : ""}</span><span class="path">${esc(p.root || "")}</span></div>`)
+    .join("")}</div>`;
+}
 
 async function renderGame(main, force) {
   if (!gameCache || gameCache.id !== route.id || force) {
@@ -812,9 +832,9 @@ async function renderGame(main, force) {
           ${g.needsYou ? `<span class="status warn">${icon("shield")}${g.needsYou} need${g.needsYou > 1 ? "" : "s"} you</span>` : ""}
           ${g.working ? `<span class="status info">${icon("spin")}${g.working} working</span>` : ""}
           <span>Active ${ago(g.lastActivity)} ago</span>
-          ${g.sheetAt ? `<span title="${esc(fmtTime(g.sheetAt))}">Summary ${ago(g.sheetAt)} ago</span>` : ""}
+          ${g.sheetAt ? `<span title="${esc(fmtTime(g.sheetAt))}">Summary ${ago(g.sheetAt)} ago${multi() && g.sheet?.builtOn ? ` on ${esc(g.sheet.builtOn)}` : ""}</span>` : ""}
         </div>
-        <div class="path" style="margin-top:8px">${esc(g.root || "")}</div>
+        ${placesBlock(g)}
       </div>
       <div class="row">${g.loose ? "" : `<button class="btn ghost" data-act="rename">Rename</button>${g.auto ? "" : `<button class="btn ghost" data-act="set-kind" data-kind="${g.kind === "game" ? "other" : "game"}">${g.kind === "game" ? "Not a game" : "It's a game"}</button>`}<button class="btn ghost" data-act="hide">${g.hidden ? "Unhide" : "Hide"}</button>`}</div>
     </div>
@@ -888,12 +908,12 @@ function gameHistory(g) {
         <div class="d">${esc(fmtDate(e.at))}</div>
         <div>
           <div class="h">${esc(d?.headline || t.title)}</div>
-          <div class="sub"><span>${d ? esc(d.kind) : "not summarized yet"}</span>${threadStatus(t)}${t.scheduled ? "<span>scheduled</span>" : ""}${t.fromProject ? `<span>in ${esc(t.fromProject)}</span>` : ""}${!t.fromProject && d?.game && g.kind !== "game" ? `<span>about ${esc(d.game)}</span>` : ""}</div>
+          <div class="sub"><span>${d ? esc(d.kind) : t.local === false ? `summary comes from ${esc(t.computerName)}` : "not summarized yet"}</span>${threadStatus(t)}${t.local === false && t.computerName ? onComputer(t.computerName) : ""}${t.scheduled ? "<span>scheduled</span>" : ""}${t.fromProject ? `<span>in ${esc(t.fromProject)}</span>` : ""}${!t.fromProject && d?.game && g.kind !== "game" ? `<span>about ${esc(d.game)}</span>` : ""}</div>
           <div class="more hidden">
             ${d?.details?.length ? `<ul class="bullets">${d.details.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
             ${d?.decisions?.length ? `<p><b>Decided:</b> ${d.decisions.map(esc).join("; ")}</p>` : ""}
             ${d?.open?.length ? `<p><b>Left open:</b> ${d.open.map(esc).join("; ")}</p>` : ""}
-            <div class="row xs dim"><span class="grow">Thread "${esc(t.title)}"${t.model ? ` · ${esc(t.model)}` : ""} · last active ${esc(fmtTime(t.updatedAt))}</span>${EMBED ? `<button class="btn" data-open-thread="${esc(t.id)}">Open thread</button>` : ""}</div>
+            <div class="row xs dim"><span class="grow">Thread "${esc(t.title)}"${t.model ? ` · ${esc(t.model)}` : ""} · last active ${esc(fmtTime(t.updatedAt))}</span>${EMBED && t.local !== false ? `<button class="btn" data-open-thread="${esc(t.id)}">Open thread</button>` : ""}</div>
           </div>
         </div>
       </div>`;
@@ -902,7 +922,7 @@ function gameHistory(g) {
       html += `<div class="hentry" data-run="${esc(r.id)}">
         <div class="d">${esc(fmtDate(e.at))}</div>
         <div><div class="h">${esc(r.report?.summary || r.error || (r.status === "running" ? "Working…" : r.status))}</div>
-        <div class="sub"><span class="status" style="color:${roleColor({ roleId: r.roleId, color: roleOf(r.roleId)?.color })}">${icon("bot")}${esc(r.roleName)}</span>${runStatus(r)}</div></div>
+        <div class="sub"><span class="status" style="color:${roleColor({ roleId: r.roleId, color: roleOf(r.roleId)?.color })}">${icon("bot")}${esc(r.roleName)}</span>${runStatus(r)}${r.computer && r.computer.id !== state.computer?.id ? onComputer(r.computer.name) : ""}</div></div>
       </div>`;
     }
   }
@@ -925,19 +945,23 @@ function gameMemory(g) {
     </div>
     <div>
       <div class="card"><div class="label">Agent notes in the folder</div>${notes.length ? notes.map(fileRow).join("") : `<p class="dim small" style="margin:0">No CLAUDE.md, AGENTS.md or handoff notes found.</p>`}</div>
-      <div class="card" style="margin-top:12px"><div class="label">Claude Code memory</div>${g.memory.length ? g.memory.map((m) => `<div class="file" data-file="${esc(m.path)}" data-title="${esc(m.name)}">${icon("memory")}<span class="t">${esc(m.name.replace(/\.md$/, ""))}</span><span class="p">${esc(m.account)} · ${ago(m.modifiedAt)}</span></div>`).join("") : `<p class="dim small" style="margin:0">None for this folder.</p>`}</div>
+      <div class="card" style="margin-top:12px"><div class="label">Claude Code memory</div>${g.memory.length ? g.memory.map((m) => (m.path ? `<div class="file" data-file="${esc(m.path)}" data-title="${esc(m.name)}">${icon("memory")}<span class="t">${esc(m.name.replace(/\.md$/, ""))}</span><span class="p">${esc(m.account)} · ${ago(m.modifiedAt)}</span></div>` : `<div class="file away" title="This file is on ${esc(m.computerName)}">${icon("memory")}<span class="t">${esc(m.name.replace(/\.md$/, ""))}</span><span class="p">on ${esc(m.computerName)} · ${esc(m.account)} · ${ago(m.modifiedAt)}</span></div>`)).join("") : `<p class="dim small" style="margin:0">None for this folder.</p>`}</div>
     </div>
   </div>`;
 }
 
-const fileRow = (d) => `<div class="file" data-file="${esc(d.path)}" data-title="${esc(d.title)}">${icon("file")}<span class="t">${esc(d.title)}</span><span class="p">${esc(d.rel)}</span></div>`;
+const fileRow = (d) =>
+  d.path
+    ? `<div class="file" data-file="${esc(d.path)}" data-title="${esc(d.title)}">${icon("file")}<span class="t">${esc(d.title)}</span><span class="p">${esc(d.rel)}</span></div>`
+    : `<div class="file away" title="This file is on ${esc(d.computerName)}; open it there">${icon("file")}<span class="t">${esc(d.title)}</span><span class="p">on ${esc(d.computerName)} · ${esc(d.rel)}</span></div>`;
 
 function gameFiles(g) {
   if (!g.docs.length) return `<div class="empty"><h3>No documents found</h3><p>T3 Manager reads the Markdown files in the game's folder (${esc(g.root || "unknown")}).</p></div>`;
   const groups = [["design", "Design and plans"], ["notes", "Agent notes"], ["report", "Reports"], ["other", "Other"]];
   return groups
     .map(([k, label]) => {
-      const list = g.docs.filter((d) => d.kind === k).sort((a, b) => a.depth - b.depth || b.modifiedAt - a.modifiedAt);
+      const depth = (d) => d.depth ?? d.rel.split("/").length - 1;
+      const list = g.docs.filter((d) => d.kind === k).sort((a, b) => depth(a) - depth(b) || b.modifiedAt - a.modifiedAt);
       return list.length ? `<h2>${label} <span class="dim" style="font-weight:400">${list.length}</span></h2><div class="card" style="padding:6px">${list.map(fileRow).join("")}</div>` : "";
     })
     .join("");
@@ -969,7 +993,7 @@ function assignmentCard(a) {
   const last = a.lastRun;
   return `<div class="card">
     <div class="row"><span class="status" style="color:${roleColor({ roleId: a.roleId, color: a.roleColor })}">${icon("bot", "")}</span><h3 class="grow">${esc(a.roleName)}</h3><button class="switch ${a.enabled ? "on" : ""}" data-act="toggle-assignment" data-id="${esc(a.id)}" title="${a.enabled ? "On" : "Off"}"></button></div>
-    <div class="meta" style="margin-top:6px">${badge(a.gameTitle, a.gameId)}<span>${esc(a.gameTitle)}</span><span>${esc(a.scheduleText)}</span></div>
+    <div class="meta" style="margin-top:6px">${badge(a.gameTitle, a.gameId)}<span>${esc(a.gameTitle)}</span><span>${esc(a.scheduleText)}</span>${!a.runsHere ? onComputer(a.computerName) : ""}</div>
     <p class="muted small" style="margin:10px 0 12px">${esc(a.task || "Does its job for this game.")}</p>
     <div class="meta" style="margin-bottom:14px">
       ${a.nextRunAt ? `<span class="status">${icon("clock")}Next ${esc(until(a.nextRunAt))}</span>` : a.schedule.type === "manual" ? `<span>By hand</span>` : `<span>Off</span>`}
@@ -1066,12 +1090,12 @@ async function renderRole(main) {
 function renderSchedule() {
   topbar(["Schedule"], `<span class="muted small">Agents ${state.agents.enabled ? "on" : "paused"}</span><button class="switch ${state.agents.enabled ? "on" : ""}" data-act="toggle-agents" title="Pause or resume every scheduled run"></button><button class="btn primary" data-act="assign">Assign a role</button>`);
   const up = state.assignments.filter((a) => a.enabled && a.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt);
-  let html = `<div class="page"><h1>Schedule</h1><p class="muted" style="margin:8px 0 22px">Runs happen while T3 Manager is open. To keep them going with no window open, start it at sign-in (see Settings).</p>`;
+  let html = `<div class="page"><h1>Schedule</h1><p class="muted" style="margin:8px 0 22px">Each run starts on the computer it's set to run on, while T3 Manager is running there. Inside T3 Code, that's whenever T3 Code is open.</p>`;
   html += `<h2 style="margin-top:0">Coming up</h2>`;
   if (!up.length) html += `<div class="card"><p class="muted" style="margin:0">Nothing scheduled.${state.assignments.length ? " Every assignment is off or runs by hand." : " Assign a role to a game to schedule its runs."}</p></div>`;
   else
     html += `<div class="card flush"><table class="list"><tr><th>When</th><th>Role</th><th>Game</th><th>Schedule</th><th></th></tr>${up
-      .map((a) => `<tr><td style="white-space:nowrap"><div>${esc(until(a.nextRunAt))}</div><div class="muted xs">${esc(fmtTime(a.nextRunAt))}</div></td><td style="white-space:nowrap"><span class="status"><span style="color:${roleColor({ roleId: a.roleId, color: a.roleColor })};display:inline-flex">${icon("bot")}</span>${esc(a.roleName)}</span></td><td style="white-space:nowrap">${badge(a.gameTitle, a.gameId)} ${esc(a.gameTitle)}</td><td class="muted small">${esc(a.scheduleText)}${a.spendCap ? `<div>Cap ${esc(a.spendCap.amount)} ${esc(a.spendCap.unit)} per ${esc(a.spendCap.per)}</div>` : ""}</td><td style="text-align:right"><button class="btn" data-act="run-now" data-id="${esc(a.id)}">${icon("play")}Run now</button></td></tr>`)
+      .map((a) => `<tr><td style="white-space:nowrap"><div>${esc(until(a.nextRunAt))}</div><div class="muted xs">${esc(fmtTime(a.nextRunAt))}</div></td><td style="white-space:nowrap"><span class="status"><span style="color:${roleColor({ roleId: a.roleId, color: a.roleColor })};display:inline-flex">${icon("bot")}</span>${esc(a.roleName)}</span></td><td style="white-space:nowrap">${badge(a.gameTitle, a.gameId)} ${esc(a.gameTitle)}</td><td class="muted small">${esc(a.scheduleText)}${a.spendCap ? `<div>Cap ${esc(a.spendCap.amount)} ${esc(a.spendCap.unit)} per ${esc(a.spendCap.per)}</div>` : ""}${!a.runsHere ? `<div>on ${esc(a.computerName)}</div>` : ""}</td><td style="text-align:right"><button class="btn" data-act="run-now" data-id="${esc(a.id)}">${icon("play")}Run now</button></td></tr>`)
       .join("")}</table></div>`;
   const off = state.assignments.filter((a) => !a.enabled || !a.nextRunAt);
   if (off.length) html += `<h2>Off or by hand</h2><div class="grid">${off.map(assignmentCard).join("")}</div>`;
@@ -1090,8 +1114,22 @@ async function renderSettings(main) {
   }
   const c = s.config;
   const isWin = state.app.platform === "win32";
+  const computersRows = s.computers
+    .map((pc) => `<div class="file away"><span class="dot ${pc.online ? "on" : ""}" style="flex:none"></span><span class="t">${esc(pc.name)}${pc.self ? " (this computer)" : ""}</span><span class="p">${[pc.self ? "" : pc.online ? `on, seen ${ago(pc.seenAt)} ago` : `last seen ${ago(pc.seenAt)} ago`, pc.projects != null ? plural(pc.projects, "project") : ""].filter(Boolean).join(" · ")}</span>${!pc.self && !pc.online ? `<button class="btn ghost" data-forget="${esc(pc.id)}" title="Stop showing this computer">Remove</button>` : ""}</div>`)
+    .join("");
   topbar(["Settings"], `<button class="btn primary" data-act="save-settings">Save</button>`);
   main.innerHTML = `<div class="page"><h1 style="margin-bottom:22px">Settings</h1>
+  <div class="card" style="margin-bottom:12px">
+    <div class="label">Computers</div>
+    <p class="small" style="margin-top:0">Every computer that uses the same shared folder sees the games, history, notes, roles and reports of all of them. Set the same folder on each computer. Each computer still reads its own T3 Code, and each scheduled role runs on one computer.</p>
+    <div class="row" style="align-items:flex-start">
+      <div class="field" style="width:240px"><label>This computer's name</label><input type="text" id="s-pcname" value="${esc(s.computer.name)}"></div>
+      <div class="field grow"><label>Shared folder</label><input type="text" id="s-shared" value="${esc(c.sharedFolder || "")}" placeholder="Not shared: studio data stays on this computer">
+        <div class="help">A folder that OneDrive, Dropbox, Google Drive or iCloud keeps the same on every computer. Studio data moves into it when you save, and what's already there from other computers stays.${s.suggestions.length ? ` Use: ${s.suggestions.map((x) => `<a href="#" class="crumb" data-suggest="${esc(x.folder)}">${esc(x.label)}</a>`).join(" · ")}` : ""}</div>
+      </div>
+    </div>
+    ${s.computers.length > 1 || c.sharedFolder ? `<div style="margin-top:4px">${computersRows}</div>` : ""}
+  </div>
   <div class="two">
     <div>
       <div class="card">
@@ -1118,7 +1156,7 @@ async function renderSettings(main) {
       </div>
       <div class="card" style="margin-top:12px">
         <div class="label">Start at sign-in</div>
-        <p class="small">Keeps T3 Manager and its schedule running in the background with no window. Run this once in the T3 Manager folder:</p>
+        <p class="small">Built into T3 Code, T3 Manager starts and stops with T3 Code. Run on its own, this keeps it and its schedule running in the background with no window. Run it once in the T3 Manager folder:</p>
         <pre class="mono xs" style="background:#0a0a0a;border:1px solid var(--border);padding:8px 10px;border-radius:8px;white-space:pre-wrap;margin:0">node server.mjs --install-startup</pre>
         <p class="muted small" style="margin:8px 0 0">Undo it with <span class="mono">--remove-startup</span>.</p>
       </div>
@@ -1128,13 +1166,25 @@ async function renderSettings(main) {
         <div class="field" style="margin:12px 0 0"><label>More folders, one per line</label><textarea id="s-claudedirs" style="min-height:60px" class="mono">${esc((c.claudeConfigDirs || []).join("\n"))}</textarea></div>
       </div>
       <div class="card" style="margin-top:12px">
-        <div class="label">Data folder</div>
+        <div class="label">Data folders</div>
+        <div class="path">${esc(s.shared.folder)}</div>
+        <p class="muted small" style="margin:4px 0 10px">Roles, assignments, run reports, notes and summaries${s.shared.on ? ", shared with your other computers" : ""}.</p>
         <div class="path">${esc(s.home)}</div>
-        <p class="muted small" style="margin:8px 0 0">Roles, assignments, run reports, notes and summaries live here.</p>
+        <p class="muted small" style="margin:4px 0 0">This computer's settings, its T3 Code token and its log.</p>
       </div>
     </div>
   </div></div>`;
   $("#s-sum-on", main).onclick = (e) => e.currentTarget.classList.toggle("on");
+  for (const el of main.querySelectorAll("[data-suggest]"))
+    el.onclick = (e) => {
+      e.preventDefault();
+      $("#s-shared", main).value = el.dataset.suggest;
+    };
+  for (const el of main.querySelectorAll("[data-forget]"))
+    el.onclick = async () => {
+      if (!(await ask({ title: "Remove this computer?", text: "It stops showing here. Its runs and summaries stay in the history. If it opens T3 Manager again with this folder, it comes back.", ok: "Remove", danger: true }))) return;
+      if (await act(() => api("DELETE", `/api/computers/${encodeURIComponent(el.dataset.forget)}`), "Removed")) await refreshAll();
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -1152,6 +1202,7 @@ function assignmentForm({ assignment = null, gameId = null, roleId = null } = {}
       <div class="field grow"><label>Role</label><select id="f-role">${state.roles.map((r) => `<option value="${esc(r.id)}" ${r.id === a.roleId ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
       <div class="field grow"><label>Game</label><select id="f-game">${games.map((g) => `<option value="${esc(g.id)}" ${g.id === a.gameId ? "selected" : ""}>${esc(g.title)}</option>`).join("")}</select></div>
     </div>
+    <div class="field ${multi() ? "" : "hidden"}"><label>Runs on</label><select id="f-computer"></select><div class="help">The computer whose T3 Code runs this role's threads. It needs the game's project.</div></div>
     <div class="field"><label>What to do on this game</label><textarea id="f-task" placeholder="Such as: run the Plays campaign, keep 3 to 5 thumbnails on, report cost per play.">${esc(a.task)}</textarea><div class="help">Added to the role's own instructions on every run.</div></div>
     <div class="field"><label>Schedule</label>
       <div class="seg" id="f-stype">${["daily", "every", "manual"].map((t) => `<button data-t="${t}" class="${sched.type === t ? "on" : ""}">${{ daily: "At a time", every: "Every few hours", manual: "By hand" }[t]}</button>`).join("")}</div>
@@ -1167,6 +1218,15 @@ function assignmentForm({ assignment = null, gameId = null, roleId = null } = {}
     </div>
     <div class="row"><button class="switch ${a.enabled ? "on" : ""}" id="f-on"></button><span id="f-on-l" class="muted small">${a.enabled ? "On" : "Off"}</span><span class="grow"></span><button class="btn primary" id="f-save">${assignment ? "Save" : "Assign"}</button></div>`);
   m.querySelector("[data-close]").onclick = closeModal;
+  const drawComputers = () => {
+    const game = state.games.find((g) => g.id === m.querySelector("#f-game").value);
+    const places = [...new Map((game?.places ?? []).map((p) => [p.computerId, p])).values()];
+    const keep = m.querySelector("#f-computer").value || a.computer;
+    const pick = places.find((p) => p.computerId === keep) ?? places.find((p) => p.local) ?? places[0];
+    m.querySelector("#f-computer").innerHTML = places.map((p) => `<option value="${esc(p.computerId)}" ${p === pick ? "selected" : ""}>${esc(p.computerName)}${p.local ? " (this computer)" : ""}</option>`).join("");
+  };
+  m.querySelector("#f-game").addEventListener("change", drawComputers);
+  drawComputers();
   const on = m.querySelector("#f-on");
   on.onclick = () => {
     on.classList.toggle("on");
@@ -1210,6 +1270,7 @@ function assignmentForm({ assignment = null, gameId = null, roleId = null } = {}
       enabled: on.classList.contains("on"),
       model: m.querySelector("#f-model").value.trim(),
       provider: m.querySelector("#f-provider").value.trim(),
+      computer: m.querySelector("#f-computer").value || undefined,
     };
     const saved = await act(() => (assignment ? api("PUT", `/api/assignments/${encodeURIComponent(assignment.id)}`, body) : api("POST", "/api/assignments", body)), assignment ? "Saved" : "Assigned");
     if (saved) {
@@ -1253,14 +1314,14 @@ async function openRun(id) {
   }
   const rep = r.report;
   const m = openModal(`<div class="mhead"><h3 class="grow">${esc(r.roleName)} · ${esc(r.gameTitle)}</h3>${runStatus(r)}<button class="btn ghost" data-close>Close</button></div>
-    <div class="meta" style="margin-bottom:16px"><span>${esc(fmtTime(r.startedAt))}</span>${r.finishedAt ? `<span>Took ${Math.max(1, Math.round((r.finishedAt - r.startedAt) / 60000))} min</span>` : ""}<span>${r.trigger === "manual" ? "Started by hand" : "Scheduled"}</span></div>
+    <div class="meta" style="margin-bottom:16px"><span>${esc(fmtTime(r.startedAt))}</span>${r.finishedAt ? `<span>Took ${Math.max(1, Math.round((r.finishedAt - r.startedAt) / 60000))} min</span>` : ""}<span>${r.trigger === "manual" ? "Started by hand" : "Scheduled"}</span>${multi() && r.computer ? `<span>On ${esc(r.computer.name)}</span>` : ""}</div>
     ${rep ? `<p class="lead">${esc(rep.summary)}</p>` : ""}
     ${rep?.needsAttention ? `<div class="callout"><b>Needs you:</b> ${esc(rep.needsAttention)}</div>` : ""}
     ${r.error ? `<div class="callout bad">${esc(r.error)}</div>` : ""}
     ${rep?.actions?.length ? `<h2>What it changed</h2><ul class="lines">${rep.actions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
     ${rep?.spend?.amount ? `<h2>Spent</h2><div class="stat">${esc(rep.spend.amount)}<small>${esc(rep.spend.unit)}</small></div>` : ""}
     ${rep?.nextSteps?.length ? `<h2>Next</h2><ul class="lines">${rep.nextSteps.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
-    ${r.title ? `<h2>In T3 Code</h2><div class="row"><p class="small grow" style="margin:0">Thread <span class="mono">${esc(r.title)}</span> in the ${esc(r.gameTitle)} project.</p>${EMBED && r.threadId ? `<button class="btn" data-open-thread="${esc(r.threadId)}">Open thread</button>` : ""}</div>` : ""}
+    ${r.title ? `<h2>In T3 Code</h2><div class="row"><p class="small grow" style="margin:0">Thread <span class="mono">${esc(r.title)}</span> in the ${esc(r.gameTitle)} project${multi() && r.computer ? ` on ${esc(r.computer.name)}` : ""}.</p>${EMBED && r.threadId && (!r.computer || r.computer.id === state.computer?.id) ? `<button class="btn" data-open-thread="${esc(r.threadId)}">Open thread</button>` : ""}</div>` : ""}
     ${r.message ? `<h2>Instructions it got</h2><details><summary>Show the full message</summary><pre class="mono xs" style="white-space:pre-wrap;background:#0a0a0a;border:1px solid var(--border);padding:10px;border-radius:10px;max-height:420px;overflow:auto">${esc(r.message)}</pre></details>` : ""}`);
   m.querySelector("[data-close]").onclick = closeModal;
   m.querySelector("[data-open-thread]")?.addEventListener("click", (e) => {
@@ -1469,6 +1530,8 @@ async function onAct(el, e) {
       agents: { maxConcurrentRuns: Number($("#s-maxruns").value) || 1, missedRunGraceHours: Number($("#s-grace").value) || 0, runTimeoutHours: Number($("#s-timeout").value) || 6 },
       claudeConfigDirs: $("#s-claudedirs").value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
       newGameFolder: $("#s-newfolder").value.trim() || null,
+      computerName: $("#s-pcname").value.trim(),
+      sharedFolder: $("#s-shared").value.trim() || null,
     };
     const ok = await act(() => api("PUT", "/api/settings", body), "Settings saved");
     if (ok) {

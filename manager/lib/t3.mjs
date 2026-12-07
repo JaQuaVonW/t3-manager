@@ -16,7 +16,7 @@ export class ApiError extends Error {
 
 export function createT3(store, overrides = {}) {
   const cfg = () => ({ ...store.config.t3, ...Object.fromEntries(Object.entries(overrides).filter(([, v]) => v != null)) });
-  const tokenFile = store.path("token");
+  const tokenFile = store.local("token");
 
   const homes = () => {
     const list = [];
