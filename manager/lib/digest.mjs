@@ -4,7 +4,7 @@
 // computer it ran on (only that computer's T3 Code has its transcript); the others read the result.
 
 import fs from "node:fs";
-import { readJson, writeJson, hash, log } from "./util.mjs";
+import { readJson, writeJson, hash, log, safeName } from "./util.mjs";
 import { normalName } from "./games.mjs";
 
 const THREAD_SCHEMA = `{"headline": "under 14 words", "details": ["up to 4 short items"], "decisions": ["choices the owner made or approved"], "open": ["unfinished work or problems left"], "kind": "build|fix|art|audio|design|research|marketing|analytics|release|tooling|other", "game": "the one game this thread worked on, or empty"}`;
@@ -52,8 +52,32 @@ function newerThan(transcript, at) {
 }
 
 export function createDigest({ store, t3, llm, getGames, scanGame }) {
-  const threadFile = (id) => store.path("cache", "threads", `${id}.json`);
-  const gameFile = (id) => store.path("cache", "games", `${id}.json`);
+  const threadFile = (id) => store.path("cache", "threads", `${safeName(id)}.json`);
+  const gameFile = (id) => store.path("cache", "games", `${safeName(id)}.json`);
+
+  // Summaries saved before file names were made safe are named after the raw id, which only
+  // macOS and Linux allow. Rename them so they still load here, and so a studio synced through
+  // GitHub checks out on Windows.
+  for (const dir of ["threads", "games"]) {
+    let names = [];
+    try {
+      names = fs.readdirSync(store.path("cache", dir));
+    } catch {
+      // nothing cached yet
+    }
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const safe = `${safeName(name.slice(0, -5))}.json`;
+      if (safe === name) continue;
+      const from = store.path("cache", dir, name);
+      try {
+        if (fs.existsSync(store.path("cache", dir, safe))) fs.rmSync(from, { force: true });
+        else fs.renameSync(from, store.path("cache", dir, safe));
+      } catch (error) {
+        log(`Couldn't rename the summary ${name}: ${error.message}`);
+      }
+    }
+  }
   const state = { queue: [], running: 0, errors: 0, lastError: null, done: 0, paused: false };
   const inQueue = new Set();
   const runningKeys = new Set();

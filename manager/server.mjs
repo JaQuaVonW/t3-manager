@@ -20,7 +20,7 @@ import { createLlm } from "./lib/llm.mjs";
 import { createDigest } from "./lib/digest.mjs";
 import { createAgents } from "./lib/agents.mjs";
 import { fromShell, gitRemote, buildGames, organizeGames, scanFolder, claudeConfigDirs, claudeMemory, notesFile, gatherContext } from "./lib/games.mjs";
-import { IS_WINDOWS, IS_MAC, log, sleep, readText, readJson } from "./lib/util.mjs";
+import { IS_WINDOWS, IS_MAC, log, sleep, readText, readJson, safeName } from "./lib/util.mjs";
 import { installStartup, removeStartup } from "./lib/startup.mjs";
 
 const VERSION = readJson(path.join(APP_DIR, "package.json"), {}).version ?? "0.0.0";
@@ -169,7 +169,7 @@ function rebuild() {
   const saved = store.games();
   // An id keeps naming a game once something is stored under it.
   const assigned = new Set(agents.assignments().map((a) => a.gameId));
-  const hasData = (id) => Boolean(saved[id] || assigned.has(id) || fs.existsSync(store.path("notes", `${id}.md`)) || fs.existsSync(store.path("cache", "games", `${id}.json`)));
+  const hasData = (id) => Boolean(saved[id] || assigned.has(id) || fs.existsSync(store.path("notes", `${id}.md`)) || fs.existsSync(store.path("cache", "games", `${safeName(id)}.json`)));
   const sources = [];
   if (live.local) sources.push({ computer: store.computer, local: true, ...live.local });
   for (const o of others()) {

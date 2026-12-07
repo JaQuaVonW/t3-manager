@@ -32,6 +32,11 @@ export function ms(value) {
   return Number.isNaN(t) ? null : t;
 }
 
+// An id as a file name. Some thread ids hold ":" ("import:claudeAgent:<uuid>", "mcp:launch:<hash>"),
+// which Windows doesn't allow in file names and git can't check out there, so anything but
+// letters, digits, "_", "." and "-" becomes "_". UUIDs and the other plain ids keep their names.
+export const safeName = (id) => String(id).replace(/[^\w.-]+/g, "_");
+
 export function readJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));

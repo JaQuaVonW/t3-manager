@@ -25,7 +25,7 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { readJson, writeJson, log } from "./util.mjs";
+import { readJson, writeJson, log, safeName } from "./util.mjs";
 
 export const APP_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -119,7 +119,7 @@ function readRecords(dir) {
   return [...byId.values()].map((v) => v.record);
 }
 
-const fileName = (id) => `${String(id).replace(/[^\w.-]+/g, "_")}.json`;
+const fileName = (id) => `${safeName(id)}.json`;
 
 export function createStore(homeArg) {
   const home = path.resolve(homeArg || process.env.T3_MANAGER_HOME || path.join(os.homedir(), ".t3-manager"));
