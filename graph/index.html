@@ -1,0 +1,1165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Graph</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #090b0e;
+    --text: #e6e8eb;
+    --muted: #8a919c;
+    --dim: #565d68;
+    --panel: rgba(13, 16, 20, 0.92);
+    --border: #262b33;
+    --accent: #f59e0b;
+    --mono: ui-monospace, "Cascadia Mono", "JetBrains Mono", "SF Mono", Consolas, monospace;
+  }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--mono); overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  canvas.pointing { cursor: pointer; }
+
+  #hud {
+    position: fixed; top: 14px; left: 14px; display: flex; flex-direction: column; gap: 8px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+    font-size: 12px; min-width: 260px; user-select: none;
+  }
+  #hud .title { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: 0.08em; font-size: 12px; }
+  #hud .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 0 transparent; }
+  #hud .dot.on { background: #34d399; box-shadow: 0 0 8px #34d39988; }
+  #hud .dot.off { background: #f43f5e; }
+  #hud .dot.demo { background: #a78bfa; }
+  #hud .origin { color: var(--dim); font-weight: 400; letter-spacing: 0; margin-left: auto; }
+  #hud .counts { color: var(--muted); }
+  #hud .counts b { color: var(--text); font-weight: 600; }
+  #hud .counts .need { color: #fb7185; }
+  .row { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button, .toggle, .btn {
+    font: inherit; font-size: 11px; color: var(--muted); background: transparent; border: 0; padding: 4px 9px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button.on { color: var(--text); background: #1b2028; }
+  .toggle, .btn { border: 1px solid var(--border); border-radius: 6px; }
+  .toggle.on { color: var(--text); background: #1b2028; }
+  .toggle:not(.on) { text-decoration: line-through; color: var(--dim); }
+  button:hover { color: var(--text); }
+
+  #legend {
+    position: fixed; bottom: 14px; left: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-size: 11px; color: var(--muted); display: grid; grid-template-columns: auto auto; gap: 3px 14px; user-select: none;
+  }
+  #legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--c); vertical-align: 0; }
+  #legend.hidden { display: none; }
+
+  #banner {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: 560px; text-align: center;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 18px 22px; font-size: 13px; line-height: 1.5;
+    display: none;
+  }
+  #banner.show { display: block; }
+  #banner .head { font-weight: 700; margin-bottom: 6px; }
+  #banner .hint { color: var(--muted); font-size: 12px; word-break: break-word; }
+  #banner code { background: #161a20; border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; }
+
+  #tip {
+    position: fixed; pointer-events: none; z-index: 10; max-width: 380px; background: rgba(10, 12, 15, 0.97); border: 1px solid #333a44;
+    border-radius: 8px; padding: 10px 12px; font-size: 11.5px; line-height: 1.5; color: var(--muted); display: none;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+  }
+  #tip .t { color: var(--text); font-weight: 700; font-size: 12.5px; margin-bottom: 2px; }
+  #tip .k { color: var(--dim); }
+  #tip .v { color: var(--text); }
+  #tip .sec { margin-top: 6px; }
+  #tip ul { margin: 2px 0 0; padding-left: 14px; }
+  #tip li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  #help { position: fixed; bottom: 14px; right: 14px; color: var(--dim); font-size: 11px; user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="title"><span class="dot" id="dot"></span>T3 GRAPH<span class="origin" id="origin"></span></div>
+  <div class="counts" id="counts">connecting…</div>
+  <div class="row">
+    <div class="seg" id="mode">
+      <button data-mode="active">Active</button>
+      <button data-mode="recent">Recent 6h</button>
+      <button data-mode="all">All</button>
+    </div>
+  </div>
+  <div class="row">
+    <button class="toggle" data-toggle="files">Files</button>
+    <button class="toggle" data-toggle="tools">Tools</button>
+    <button class="toggle" data-toggle="watchers">Watchers</button>
+    <button class="btn" id="fit">Fit</button>
+  </div>
+</div>
+
+<div id="legend">
+  <span style="--c:#f59e0b">working</span>
+  <span style="--c:#f43f5e">needs you</span>
+  <span style="--c:#a78bfa">waiting</span>
+  <span style="--c:#38bdf8">starting</span>
+  <span style="--c:#4b5563">idle</span>
+  <span style="--c:#ef4444">error</span>
+</div>
+
+<div id="banner"><div class="head" id="bannerHead"></div><div class="hint" id="bannerHint"></div></div>
+<div id="tip"></div>
+<div id="help">drag to move · scroll to zoom · F to fit · double-click a node to let it float</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Settings
+
+const LIVE = new Set(["working", "starting", "waiting", "needs-you"]);
+const STATUS_COLOR = {
+  working: "#f59e0b",
+  starting: "#38bdf8",
+  waiting: "#a78bfa",
+  "needs-you": "#f43f5e",
+  error: "#ef4444",
+  idle: "#4b5563",
+};
+const PROVIDER_COLOR = {
+  claude: "#e9a35f",
+  codex: "#8ab4ff",
+  cursor: "#c4b5fd",
+  opencode: "#fca5a5",
+  grok: "#d4d4d8",
+  pi: "#86efac",
+  antigravity: "#93c5fd",
+  kiro: "#f9a8d4",
+};
+const KIND_COLOR = {
+  integration: "#60a5fa",
+  browser: "#c084fc",
+  computer: "#c084fc",
+  web: "#22d3ee",
+  shell: "#4ade80",
+  file: "#facc15",
+  watcher: "#34d399",
+  spawn: "#22d3ee",
+  you: "#e5e7eb",
+};
+const ACTIVE_WINDOW = 15 * 60 * 1000;
+const RECENT_WINDOW = 6 * 60 * 60 * 1000;
+
+const prefs = loadPrefs();
+function loadPrefs() {
+  const defaults = { mode: "active", files: true, tools: true, watchers: true };
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem("t3graph.prefs") || "{}") };
+  } catch {
+    return defaults;
+  }
+}
+function savePrefs() {
+  try { localStorage.setItem("t3graph.prefs", JSON.stringify(prefs)); } catch {}
+}
+
+// ---------------------------------------------------------------------------
+// State from the bridge
+
+let feed = { mode: "live", connected: false, error: null, hint: null, origin: null, model: { projects: [], agents: [] } };
+let clockOffset = 0;
+let bridgeDown = false;
+
+function connectFeed() {
+  const source = new EventSource("/events");
+  source.addEventListener("state", (event) => {
+    const payload = JSON.parse(event.data);
+    clockOffset = payload.now - Date.now();
+    feed = payload;
+    bridgeDown = false;
+    rebuild();
+    updateHud();
+  });
+  source.onerror = () => {
+    bridgeDown = true;
+    updateHud();
+  };
+}
+const now = () => Date.now() + clockOffset;
+
+// ---------------------------------------------------------------------------
+// Graph
+
+const nodes = new Map();
+let edges = [];
+let alpha = 1;
+let structureKey = "";
+
+function hashHue(text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) >>> 0;
+  return h % 360;
+}
+// Each project gets its own hue, spread by the golden angle so neighbours never look alike.
+const projectHues = new Map();
+function projectColor(id) {
+  let hue = projectHues.get(id);
+  if (hue === undefined) {
+    hue = projectHues.size === 0 ? hashHue(String(id)) : (projectHues.get([...projectHues.keys()].at(-1)) + 137.5) % 360;
+    projectHues.set(id, hue);
+  }
+  return `hsl(${Math.round(hue)}, 72%, 64%)`;
+}
+
+function agentVisible(agent, t) {
+  if (prefs.mode === "all") return true;
+  if (LIVE.has(agent.status) || agent.background.length > 0) return true;
+  const age = t - agent.updatedAt;
+  return prefs.mode === "active" ? age < ACTIVE_WINDOW : age < RECENT_WINDOW;
+}
+
+function rebuild() {
+  const model = feed.model || { projects: [], agents: [] };
+  const t = now();
+  const byId = new Map(model.agents.map((a) => [a.id, a]));
+  const visible = new Set(model.agents.filter((a) => agentVisible(a, t)).map((a) => a.id));
+  // a visible subagent keeps its parent on screen
+  for (const a of model.agents) {
+    let cur = a;
+    while (visible.has(cur.id) && cur.parentId && byId.has(cur.parentId) && !visible.has(cur.parentId)) {
+      visible.add(cur.parentId);
+      cur = byId.get(cur.parentId);
+    }
+  }
+  const children = new Map();
+  for (const a of model.agents) {
+    if (a.parentId && visible.has(a.id) && visible.has(a.parentId)) {
+      if (!children.has(a.parentId)) children.set(a.parentId, []);
+      children.get(a.parentId).push(a);
+    }
+  }
+
+  const want = new Map();
+  const nextEdges = [];
+  const add = (id, kind, data, r) => {
+    if (!want.has(id)) want.set(id, { id, kind, data, r });
+    return id;
+  };
+  const link = (a, b, type, extra = {}) => nextEdges.push({ a, b, type, ...extra });
+
+  add("you", "you", { label: "YOU" }, 22);
+
+  const projects = model.projects.filter((p) => model.agents.some((a) => a.projectId === p.id && visible.has(a.id)));
+  for (const p of projects) {
+    const mine = model.agents.filter((a) => a.projectId === p.id && visible.has(a.id));
+    add(`p:${p.id}`, "project", { ...p, shown: mine.length, color: projectColor(p.id) }, 24);
+    link("you", `p:${p.id}`, "anchor");
+  }
+
+  for (const a of model.agents) {
+    if (!visible.has(a.id)) continue;
+    const kids = children.get(a.id) || [];
+    const isChild = a.parentId && visible.has(a.parentId);
+    const id = `t:${a.id}`;
+    add(id, isChild ? "subagent" : "agent", { ...a, kids: kids.length, kidsLive: kids.filter((k) => LIVE.has(k.status)).length }, isChild ? 13 : 17);
+    if (isChild) link(`t:${a.parentId}`, id, "spawn", { active: LIVE.has(a.status) });
+    else if (want.has(`p:${a.projectId}`)) link(`p:${a.projectId}`, id, "hub", { color: projectColor(a.projectId), active: LIVE.has(a.status) });
+    if (a.status === "needs-you") link("you", id, "needs", { active: true });
+
+    if (prefs.watchers) {
+      for (const bg of a.background) {
+        const wid = `w:${a.id}:${bg.id}`;
+        add(wid, "watcher", { ...bg, owner: a.title }, 8);
+        link(id, wid, "watch", { active: true });
+      }
+    }
+    if (prefs.tools) {
+      for (const tool of a.integrations) {
+        const iid = `i:${tool.key}`;
+        add(iid, "integration", { key: tool.key, name: tool.name, kind: tool.kind, users: [] }, 19);
+        want.get(iid).data.users.push({ agent: a.title, calls: tool.calls, lastCall: tool.lastCall, at: tool.at, running: tool.running });
+        link(id, iid, "tool", { active: tool.running, color: KIND_COLOR[tool.kind] || KIND_COLOR.integration, at: tool.at });
+      }
+      if (a.shell) {
+        add("i:shell", "integration", { key: "shell", name: "Terminal", kind: "shell", users: [] }, 19);
+        want.get("i:shell").data.users.push({ agent: a.title, calls: a.shell.calls, lastCall: a.shell.lastCall, at: a.shell.at, running: a.shell.running });
+        link(id, "i:shell", "tool", { active: a.shell.running, color: KIND_COLOR.shell, at: a.shell.at });
+      }
+    }
+    if (prefs.files) {
+      for (const f of a.files) {
+        const fid = `f:${a.projectId}:${f.path}`;
+        add(fid, "file", { path: f.path, editors: [] }, 5);
+        const fd = want.get(fid).data;
+        fd.editors.push({ agent: a.title, at: f.at, running: f.running, op: f.op, additions: f.additions, deletions: f.deletions });
+        fd.at = Math.max(fd.at || 0, f.at);
+        fd.running = fd.running || f.running;
+        link(id, fid, "file", { active: f.running, at: f.at });
+      }
+    }
+  }
+
+  // reconcile with what is on screen, keeping positions
+  let added = 0;
+  for (const [id, w] of want) {
+    let n = nodes.get(id);
+    if (!n) {
+      n = { id, x: 0, y: 0, vx: 0, vy: 0, fixed: false, born: performance.now() };
+      const anchor = nextEdges.find((e) => (e.b === id && nodes.has(e.a)) || (e.a === id && nodes.has(e.b)));
+      const anchorNode = anchor ? nodes.get(anchor.a === id ? anchor.b : anchor.a) : null;
+      if (w.kind === "you") { n.x = 0; n.y = 0; }
+      else if (w.kind === "project") {
+        const angle = (hashHue(id) / 360) * Math.PI * 2;
+        n.x = Math.cos(angle) * 420; n.y = Math.sin(angle) * 300;
+      } else if (anchorNode) {
+        const angle = Math.random() * Math.PI * 2;
+        const dist = w.kind === "watcher" ? 30 : 70;
+        n.x = anchorNode.x + Math.cos(angle) * dist; n.y = anchorNode.y + Math.sin(angle) * dist;
+      } else {
+        n.x = (Math.random() - 0.5) * 300; n.y = (Math.random() - 0.5) * 300;
+      }
+      nodes.set(id, n);
+      added++;
+    }
+    n.kind = w.kind;
+    n.data = w.data;
+    n.r = w.r;
+  }
+  let removed = 0;
+  for (const id of [...nodes.keys()]) {
+    if (!want.has(id)) { nodes.delete(id); removed++; }
+  }
+  edges = nextEdges.filter((e) => nodes.has(e.a) && nodes.has(e.b));
+  const key = [...want.keys()].join("|") + "#" + edges.map((e) => e.a + ">" + e.b).join("|");
+  if (key !== structureKey) {
+    structureKey = key;
+    alpha = Math.max(alpha, added + removed > 0 ? 0.7 : 0.25);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Layout
+
+const CHARGE = { you: -1400, project: -1600, agent: -1300, subagent: -900, watcher: -90, integration: -1100, file: -320 };
+const COLLIDE = { you: 50, project: 75, agent: 110, subagent: 95, watcher: 12, integration: 60, file: 55 };
+const LINK = {
+  anchor: { len: 360, k: 0.02 },
+  hub: { len: 200, k: 0.22 },
+  spawn: { len: 165, k: 0.3 },
+  watch: { len: 34, k: 0.8 },
+  tool: { len: 320, k: 0.035 },
+  file: { len: 135, k: 0.18 },
+  needs: { len: 280, k: 0.03 },
+};
+const GRAVITY = { you: 0.06, integration: 0.025, project: 0.006, agent: 0.004, subagent: 0.002, watcher: 0, file: 0.002 };
+
+function step() {
+  const list = [...nodes.values()];
+  const n = list.length;
+  for (let i = 0; i < n; i++) {
+    const a = list[i];
+    for (let j = i + 1; j < n; j++) {
+      const b = list[j];
+      let dx = b.x - a.x, dy = b.y - a.y;
+      let d2 = dx * dx + dy * dy;
+      if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = 1; }
+      if (d2 < 1200 * 1200) {
+        const s = ((CHARGE[a.kind] || -500) + (CHARGE[b.kind] || -500)) * 0.5 * alpha / d2;
+        a.vx += dx * s; a.vy += dy * s;
+        b.vx -= dx * s; b.vy -= dy * s;
+      }
+      const min = (COLLIDE[a.kind] || 20) + (COLLIDE[b.kind] || 20);
+      if (d2 < min * min) {
+        const d = Math.sqrt(d2);
+        const push = (min - d) / d * 0.25;
+        a.vx -= dx * push; a.vy -= dy * push;
+        b.vx += dx * push; b.vy += dy * push;
+      }
+    }
+  }
+  for (const e of edges) {
+    const a = nodes.get(e.a), b = nodes.get(e.b);
+    const spec = LINK[e.type] || { len: 150, k: 0.1 };
+    let dx = b.x - a.x, dy = b.y - a.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const f = (d - spec.len) / d * spec.k * alpha;
+    dx *= f; dy *= f;
+    b.vx -= dx * 0.5; b.vy -= dy * 0.5;
+    a.vx += dx * 0.5; a.vy += dy * 0.5;
+  }
+  for (const node of list) {
+    const g = GRAVITY[node.kind] ?? 0.003;
+    node.vx -= node.x * g * alpha;
+    node.vy -= node.y * g * alpha;
+    if (node.fixed || node === drag.node) { node.vx = 0; node.vy = 0; continue; }
+    node.vx *= 0.55; node.vy *= 0.55;
+    node.x += node.vx; node.y += node.vy;
+  }
+  alpha *= 0.985;
+}
+
+// ---------------------------------------------------------------------------
+// Camera and drawing
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+const cam = { x: 0, y: 0, k: 0.9 };
+let autoFit = true;
+let hitAreas = [];
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+}
+window.addEventListener("resize", resize);
+resize();
+
+const toScreen = (x, y) => [(x - cam.x) * cam.k + W / 2, (y - cam.y) * cam.k + H / 2];
+const toWorld = (sx, sy) => [(sx - W / 2) / cam.k + cam.x, (sy - H / 2) / cam.k + cam.y];
+const sizeScale = () => Math.max(0.6, Math.min(1.35, cam.k));
+
+function fit(instant) {
+  if (nodes.size === 0) return;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const n of nodes.values()) {
+    const pad = n.kind === "agent" || n.kind === "subagent" ? 260 : n.kind === "file" ? 200 : 80;
+    x0 = Math.min(x0, n.x - 60); y0 = Math.min(y0, n.y - 60);
+    x1 = Math.max(x1, n.x + pad); y1 = Math.max(y1, n.y + 70);
+  }
+  const k = Math.max(0.35, Math.min(1.25, Math.min((W - 80) / (x1 - x0), (H - 80) / (y1 - y0))));
+  const target = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, k };
+  if (instant) Object.assign(cam, target);
+  else {
+    cam.x += (target.x - cam.x) * 0.08;
+    cam.y += (target.y - cam.y) * 0.08;
+    cam.k += (target.k - cam.k) * 0.08;
+  }
+}
+
+const textWidths = new Map();
+function measure(text, font) {
+  const key = font + "\u0000" + text;
+  let w = textWidths.get(key);
+  if (w === undefined) {
+    ctx.font = font;
+    w = ctx.measureText(text).width;
+    if (textWidths.size > 5000) textWidths.clear();
+    textWidths.set(key, w);
+  }
+  return w;
+}
+function clip(text, font, max) {
+  if (!text) return "";
+  if (measure(text, font) <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (measure(text.slice(0, mid) + "…", font) <= max) lo = mid; else hi = mid - 1;
+  }
+  return text.slice(0, lo) + "…";
+}
+function clipLeft(text, font, max) {
+  if (measure(text, font) <= max) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (measure("…" + text.slice(text.length - mid), font) <= max) lo = mid; else hi = mid - 1;
+  }
+  return "…" + text.slice(text.length - lo);
+}
+function ago(ms) {
+  const s = Math.max(0, Math.round((now() - ms) / 1000));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+}
+function withAlpha(color, a) {
+  if (color.startsWith("#")) {
+    const v = parseInt(color.slice(1), 16);
+    return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${a})`;
+  }
+  if (color.startsWith("hsl(")) return color.replace("hsl(", "hsla(").replace(")", `, ${a})`);
+  return color;
+}
+
+const FONT_TITLE = "600 12.5px " + getComputedStyle(document.body).fontFamily;
+const FONT_BODY = "400 11.5px " + getComputedStyle(document.body).fontFamily;
+const FONT_SMALL = "600 10.5px " + getComputedStyle(document.body).fontFamily;
+
+function hexPath(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = Math.PI / 6 + (i * Math.PI) / 3;
+    const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+}
+
+function glow(x, y, r, color, strength) {
+  const g = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 2.4);
+  g.addColorStop(0, withAlpha(color, 0.28 * strength));
+  g.addColorStop(1, withAlpha(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(x, y, r * 2.4, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawGrid() {
+  const step = 48 * cam.k;
+  if (step < 10) return;
+  ctx.strokeStyle = "rgba(255,255,255,0.028)";
+  ctx.lineWidth = 1;
+  const [ox, oy] = toScreen(0, 0);
+  ctx.beginPath();
+  for (let x = ((ox % step) + step) % step; x < W; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = ((oy % step) + step) % step; y < H; y += step) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+}
+
+function edgeGeometry(a, b, bend) {
+  const [x1, y1] = toScreen(a.x, a.y);
+  const [x2, y2] = toScreen(b.x, b.y);
+  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+  const dx = x2 - x1, dy = y2 - y1;
+  const cx = mx - dy * bend, cy = my + dx * bend;
+  return { x1, y1, x2, y2, cx, cy };
+}
+function pointOn(g, t) {
+  const u = 1 - t;
+  return [u * u * g.x1 + 2 * u * t * g.cx + t * t * g.x2, u * u * g.y1 + 2 * u * t * g.cy + t * t * g.y2];
+}
+
+function drawEdges(time, focus) {
+  for (const e of edges) {
+    const a = nodes.get(e.a), b = nodes.get(e.b);
+    const dimmed = focus && !(focus.has(e.a) && focus.has(e.b));
+    const fade = dimmed ? 0.25 : 1;
+    let color, width = 1.2, dash = null, bend = 0.12, a0 = 0.35, speed = 0;
+    switch (e.type) {
+      case "anchor": color = "#ffffff"; a0 = 0.045; bend = 0.08; break;
+      case "hub": color = e.color; a0 = e.active ? 0.55 : 0.22; width = e.active ? 1.6 : 1.1; bend = 0.18; break;
+      case "spawn": color = KIND_COLOR.spawn; a0 = 0.75; width = 1.4; bend = 0; dash = [2, 5]; break;
+      case "watch": color = KIND_COLOR.watcher; a0 = 0.5; bend = 0; dash = [1, 3]; break;
+      case "tool": color = e.color; a0 = e.active ? 0.85 : 0.22; width = e.active ? 1.6 : 1; bend = 0.14; dash = e.active ? [6, 6] : null; speed = 40; break;
+      case "file": color = KIND_COLOR.file; a0 = e.active ? 0.9 : 0.5; width = e.active ? 1.5 : 1.1; bend = 0.16; dash = [4, 5]; speed = e.active ? 30 : 0; break;
+      case "needs": color = STATUS_COLOR["needs-you"]; a0 = 0.65 + 0.3 * Math.sin(time / 300); width = 2; bend = -0.1; dash = [7, 6]; speed = 30; break;
+      default: color = "#888";
+    }
+    const g = edgeGeometry(a, b, bend);
+    ctx.strokeStyle = withAlpha(color, a0 * fade);
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash || []);
+    ctx.lineDashOffset = speed ? -(time / 1000) * speed : 0;
+    ctx.beginPath();
+    ctx.moveTo(g.x1, g.y1);
+    ctx.quadraticCurveTo(g.cx, g.cy, g.x2, g.y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (e.type === "spawn" && !dimmed) {
+      // arrowheads drifting from parent to child
+      const count = 6;
+      ctx.strokeStyle = withAlpha(KIND_COLOR.spawn, e.active ? 0.95 : 0.45);
+      ctx.lineWidth = 1.4;
+      const angle = Math.atan2(g.y2 - g.y1, g.x2 - g.x1);
+      for (let i = 0; i < count; i++) {
+        const t = ((i / count) + (e.active ? time / 3000 : 0)) % 1;
+        if (t < 0.12 || t > 0.88) continue;
+        const [px, py] = pointOn(g, t);
+        ctx.beginPath();
+        ctx.moveTo(px - Math.cos(angle - 0.6) * 5, py - Math.sin(angle - 0.6) * 5);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px - Math.cos(angle + 0.6) * 5, py - Math.sin(angle + 0.6) * 5);
+        ctx.stroke();
+      }
+    }
+    if (e.type === "tool" && e.active && !dimmed) {
+      for (let i = 0; i < 3; i++) {
+        const t = ((time / 1400) + i / 3) % 1;
+        const [px, py] = pointOn(g, t);
+        ctx.fillStyle = withAlpha(color, 0.9);
+        ctx.beginPath(); ctx.arc(px, py, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+}
+
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// lines: [{ text, font, color, chip?: color }]
+const CARD_PAD_X = 8, CARD_PAD_Y = 6, CARD_LINE_H = 16;
+function cardSize(lines) {
+  let w = 0;
+  for (const line of lines) w = Math.max(w, measure(line.text, line.font) + (line.chip ? 10 : 0));
+  return { w: w + CARD_PAD_X * 2, h: lines.length * CARD_LINE_H + CARD_PAD_Y * 2 - 2 };
+}
+
+const cardMemo = new Map(); // node id -> chosen slot, so cards don't flicker between sides
+
+function overlapArea(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+function placeCards(items) {
+  const s = sizeScale();
+  const circles = [];
+  for (const n of nodes.values()) {
+    const [x, y] = toScreen(n.x, n.y);
+    circles.push({ id: n.id, x, y, r: n.r * s + 3 });
+  }
+  items.sort((a, b) => a.spec.prio - b.spec.prio);
+  const placed = [];
+  const seen = new Set();
+  for (const it of items) {
+    seen.add(it.n.id);
+    const { w, h } = cardSize(it.spec.lines);
+    const gap = it.n.r * s + 10;
+    const R = it.x + gap, L = it.x - gap - w;
+    const slots = [
+      { x: R, y: it.y - h / 2 }, // 0 right
+      { x: L, y: it.y - h / 2 }, // 1 left
+      { x: R, y: it.y - h + 6 }, // 2 right, raised
+      { x: R, y: it.y - 6 }, // 3 right, lowered
+      { x: L, y: it.y - h + 6 }, // 4 left, raised
+      { x: L, y: it.y - 6 }, // 5 left, lowered
+      { x: it.x - w / 2, y: it.y - gap - h }, // 6 above
+      { x: it.x - w / 2, y: it.y + gap }, // 7 below
+    ];
+    const prefRight = it.spec.side > 0;
+    const rank = prefRight ? [0, 2, 3, 1, 4, 5, 6, 7] : [1, 4, 5, 0, 2, 3, 6, 7];
+    const scores = slots.map((slot, idx) => {
+      const rect = { x: slot.x, y: slot.y, w, h };
+      let score = rank.indexOf(idx) * 25;
+      for (const p of placed) score += overlapArea(rect, p) * 3;
+      for (const c of circles) {
+        if (c.id === it.n.id) continue;
+        if (c.x + c.r > rect.x && c.x - c.r < rect.x + w && c.y + c.r > rect.y && c.y - c.r < rect.y + h) score += c.r * c.r * 4;
+      }
+      if (rect.x < 4 || rect.y < 4 || rect.x + w > W - 4 || rect.y + h > H - 4) score += 400;
+      return score;
+    });
+    let best = 0;
+    for (let i = 1; i < scores.length; i++) if (scores[i] < scores[best]) best = i;
+    const prev = cardMemo.get(it.n.id);
+    if (prev !== undefined && scores[prev] <= scores[best] + 120) best = prev;
+    cardMemo.set(it.n.id, best);
+    const rect = { x: slots[best].x, y: slots[best].y, w, h };
+    const crowded = placed.reduce((sum, p) => sum + overlapArea(rect, p), 0) > w * h * 0.3;
+    if (it.spec.optional && crowded && hover !== it.n) continue;
+    placed.push(rect);
+    drawCard(it.n, rect, it.spec.lines, it.spec.border, it.fade * (crowded ? 0.55 : 1));
+  }
+  for (const id of cardMemo.keys()) if (!nodes.has(id)) cardMemo.delete(id);
+}
+
+function drawCard(node, rect, lines, border, fade) {
+  const padX = CARD_PAD_X, padY = CARD_PAD_Y, lineH = CARD_LINE_H;
+  const { x, y, w, h } = rect;
+  ctx.globalAlpha = fade;
+  ctx.fillStyle = "rgba(11, 13, 17, 0.93)";
+  roundRect(x, y, w, h, 5);
+  ctx.fill();
+  ctx.strokeStyle = border || "#2a2f37";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  let ty = y + padY + 11;
+  for (const line of lines) {
+    ctx.font = line.font;
+    if (line.chip) {
+      const tw = measure(line.text, line.font);
+      ctx.fillStyle = withAlpha(line.chip, 0.16);
+      roundRect(x + padX - 2, ty - 11, tw + 10, 15, 3);
+      ctx.fill();
+      ctx.fillStyle = line.chip;
+      ctx.fillText(line.text, x + padX + 3, ty);
+    } else {
+      ctx.fillStyle = line.color;
+      ctx.fillText(line.text, x + padX, ty);
+    }
+    ty += lineH;
+  }
+  ctx.globalAlpha = 1;
+  hitAreas.push({ node, x, y, w, h });
+}
+
+function robotIcon(x, y, s, color) {
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.4;
+  roundRect(x - s * 0.55, y - s * 0.32, s * 1.1, s * 0.78, s * 0.2);
+  ctx.stroke();
+  ctx.beginPath(); ctx.arc(x - s * 0.22, y + 0.05 * s, s * 0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + s * 0.22, y + 0.05 * s, s * 0.1, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x, y - s * 0.32); ctx.lineTo(x, y - s * 0.55); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y - s * 0.6, s * 0.08, 0, Math.PI * 2); ctx.fill();
+}
+
+function personIcon(x, y, s, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(x, y - s * 0.22, s * 0.22, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y + s * 0.55, s * 0.45, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+}
+
+function folderIcon(x, y, s, color) {
+  ctx.strokeStyle = color; ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x - s * 0.5, y - s * 0.3);
+  ctx.lineTo(x - s * 0.15, y - s * 0.3);
+  ctx.lineTo(x - s * 0.05, y - s * 0.18);
+  ctx.lineTo(x + s * 0.5, y - s * 0.18);
+  ctx.lineTo(x + s * 0.5, y + s * 0.35);
+  ctx.lineTo(x - s * 0.5, y + s * 0.35);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+function swirl(x, y, r, color, time) {
+  ctx.strokeStyle = color; ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  const turns = 2.2, spin = time / 600;
+  for (let i = 0; i <= 40; i++) {
+    const t = i / 40;
+    const a = spin + t * turns * Math.PI * 2;
+    const rr = r * t;
+    const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+}
+
+function initials(name) {
+  const words = String(name).replace(/[^A-Za-z0-9 ]+/g, " ").trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
+}
+
+function drawNodes(time, focus) {
+  const s = sizeScale();
+  const order = { anchor: 0, file: 1, watcher: 2, integration: 3, project: 4, you: 5, subagent: 6, agent: 7 };
+  const list = [...nodes.values()].sort((a, b) => (order[a.kind] ?? 0) - (order[b.kind] ?? 0));
+  const cards = [];
+  for (const n of list) {
+    const [x, y] = toScreen(n.x, n.y);
+    if (x < -400 || x > W + 400 || y < -200 || y > H + 200) continue;
+    const r = n.r * s;
+    const dimmed = focus && !focus.has(n.id);
+    const born = Math.min(1, (performance.now() - n.born) / 400);
+    const fade = (dimmed ? 0.3 : 1) * born;
+    ctx.globalAlpha = fade;
+    const d = n.data;
+
+    if (n.kind === "agent" || n.kind === "subagent") {
+      const sc = STATUS_COLOR[d.status] || STATUS_COLOR.idle;
+      const pc = PROVIDER_COLOR[d.provider] || "#cbd5e1";
+      const live = LIVE.has(d.status);
+      if (live) glow(x, y, r, sc, d.status === "needs-you" ? 0.8 + 0.4 * Math.sin(time / 250) : 0.9);
+      const orchestrator = n.kind === "agent" && d.kids > 0;
+      ctx.fillStyle = "#101318";
+      if (orchestrator) hexPath(x, y, r * 1.08); else { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); }
+      ctx.fill();
+      ctx.strokeStyle = withAlpha(sc, live ? 0.95 : 0.6);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      if (d.status === "working" || d.status === "starting") {
+        ctx.strokeStyle = withAlpha(sc, 0.85);
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([5, 6]);
+        ctx.lineDashOffset = -(time / 40);
+        ctx.beginPath(); ctx.arc(x, y, r + 6, 0, Math.PI * 2); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (orchestrator) {
+        ctx.fillStyle = pc;
+        star(x, y, r * 0.48);
+      } else {
+        robotIcon(x, y + r * 0.08, r * 0.95, pc);
+      }
+      // model badge
+      const br = Math.max(5, r * 0.36);
+      const bx = x + r * 0.72, by = y + r * 0.72;
+      ctx.fillStyle = "#101318";
+      ctx.beginPath(); ctx.arc(bx, by, br + 1.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pc;
+      ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#101318";
+      ctx.font = `700 ${Math.round(br * 1.25)}px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText((d.modelLabel || d.providerLabel || "?")[0].toUpperCase(), bx, by + 0.5);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      cards.push({ n, x, y, fade });
+    } else if (n.kind === "project") {
+      const c = d.color;
+      const active = d.activeCount > 0;
+      if (active) glow(x, y, r, c, 0.7);
+      ctx.fillStyle = "#101318";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = withAlpha(c, 0.9); ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.setLineDash([4, 5]);
+      ctx.lineDashOffset = active ? -(time / 80) : 0;
+      ctx.strokeStyle = withAlpha(c, 0.5); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(x, y, r + 8, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      folderIcon(x, y, r * 0.9, c);
+      cards.push({ n, x, y, fade });
+    } else if (n.kind === "you") {
+      const anyNeeds = edges.some((e) => e.type === "needs");
+      if (anyNeeds) glow(x, y, r, STATUS_COLOR["needs-you"], 0.6 + 0.3 * Math.sin(time / 250));
+      ctx.fillStyle = "#101318";
+      hexPath(x, y, r); ctx.fill();
+      ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 1.8; ctx.stroke();
+      personIcon(x, y, r * 0.9, "#e5e7eb");
+      ctx.font = FONT_SMALL;
+      const label = "YOU";
+      const tw = measure(label, FONT_SMALL);
+      ctx.fillStyle = "rgba(11,13,17,0.93)";
+      roundRect(x + r + 8, y - r - 14, tw + 12, 17, 4); ctx.fill();
+      ctx.strokeStyle = "#2a2f37"; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = "#e5e7eb"; ctx.fillText(label, x + r + 14, y - r - 2);
+    } else if (n.kind === "integration") {
+      const c = KIND_COLOR[d.kind] || KIND_COLOR.integration;
+      const busy = d.users.some((u) => u.running);
+      if (busy) glow(x, y, r, c, 0.9);
+      ctx.fillStyle = "#101318";
+      hexPath(x, y, r); ctx.fill();
+      ctx.strokeStyle = withAlpha(c, busy ? 1 : 0.75); ctx.lineWidth = 1.8; ctx.stroke();
+      ctx.fillStyle = c;
+      ctx.font = `700 ${Math.round(r * 0.62)}px ${getComputedStyle(document.body).fontFamily}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(d.kind === "shell" ? ">_" : d.kind === "web" ? "WWW" : initials(d.name), x, y + 0.5);
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      cards.push({ n, x, y, fade });
+    } else if (n.kind === "watcher") {
+      ctx.fillStyle = "#101318";
+      ctx.beginPath(); ctx.arc(x, y, r + 2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = withAlpha(KIND_COLOR.watcher, 0.6); ctx.lineWidth = 1;
+      ctx.stroke();
+      swirl(x, y, r * 0.8, KIND_COLOR.watcher, time);
+    } else if (n.kind === "file") {
+      const c = KIND_COLOR.file;
+      const age = now() - (d.at || 0);
+      const fresh = age < 60_000 || d.running;
+      ctx.fillStyle = withAlpha(c, fresh ? 1 : 0.6);
+      ctx.beginPath();
+      ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y);
+      ctx.closePath(); ctx.fill();
+      cards.push({ n, x, y, fade: fade * Math.max(0.45, 1 - age / (30 * 60 * 1000)) });
+    }
+    ctx.globalAlpha = 1;
+  }
+  // cards go on top of every node, placed so they avoid each other
+  const items = [];
+  for (const c of cards) {
+    const spec = cardSpec(c.n);
+    if (spec) items.push({ ...c, spec });
+  }
+  placeCards(items);
+}
+
+function star(x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const rr = i % 2 === 0 ? r : r * 0.45;
+    const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+}
+
+function sideFor(n) {
+  // put the card on the side away from whatever the node hangs off
+  const e = edges.find((x) => x.b === n.id && (x.type === "hub" || x.type === "spawn" || x.type === "file" || x.type === "tool"));
+  const anchor = e ? nodes.get(e.a) : null;
+  if (!anchor) return n.x >= 0 ? 1 : -1;
+  return n.x >= anchor.x ? 1 : -1;
+}
+
+// What each node's label card says, which side it prefers, and how important it is to show.
+function cardSpec(n) {
+  const d = n.data;
+  if (n.kind === "agent" || n.kind === "subagent") {
+    const sc = STATUS_COLOR[d.status] || STATUS_COLOR.idle;
+    const pc = PROVIDER_COLOR[d.provider] || "#cbd5e1";
+    const lines = [];
+    lines.push({ text: clip(d.title, FONT_TITLE, 250), font: FONT_TITLE, color: "#f3f4f6" });
+    const chip = [d.modelLabel, d.effort].filter(Boolean).join(" · ");
+    const provider = d.modelLabel && d.providerLabel && !d.modelLabel.toLowerCase().includes(d.providerLabel.toLowerCase()) && d.provider !== "claude" ? `${d.providerLabel} · ` : "";
+    lines.push({ text: clip(provider + chip, FONT_BODY, 240), font: FONT_BODY, chip: pc });
+    if (d.kids > 0) lines.push({ text: `★ ORCHESTRATOR · ${d.kids} agent${d.kids === 1 ? "" : "s"} · ${d.kidsLive} running`, font: FONT_SMALL, chip: KIND_COLOR.spawn });
+    if (d.relation === "side-chat") lines.push({ text: "side chat", font: FONT_SMALL, color: "#94a3b8" });
+    if (d.workflow) lines.push({ text: clip(`workflow: ${d.workflow}`, FONT_BODY, 240), font: FONT_BODY, color: "#94a3b8" });
+    const sub = d.status === "idle" ? d.lastMessage : null;
+    if (sub) lines.push({ text: clip(sub, FONT_BODY, 250), font: FONT_BODY, color: "#9ca3af" });
+    const statusLine = d.statusText || d.status;
+    if (d.background.length > 0 && !prefs.watchers) lines.push({ text: `${d.background.length} watching`, font: FONT_BODY, color: KIND_COLOR.watcher });
+    lines.push({ text: clip(statusLine, FONT_BODY, 250), font: FONT_BODY, color: d.status === "idle" ? "#6b7280" : sc });
+    const prio = d.status === "needs-you" ? 0 : LIVE.has(d.status) ? (n.kind === "agent" ? 1 : 2) : 4;
+    return { lines, side: sideFor(n), border: d.status === "needs-you" ? withAlpha(sc, 0.9) : null, prio };
+  }
+  if (n.kind === "project") {
+    const lines = [
+      { text: clip(String(d.title).toUpperCase(), FONT_TITLE, 220), font: FONT_TITLE, color: "#f3f4f6" },
+      { text: `${d.agentCount} agent${d.agentCount === 1 ? "" : "s"} · ${d.activeCount} active`, font: FONT_BODY, color: "#9ca3af" },
+    ];
+    return { lines, side: n.x >= 0 ? 1 : -1, border: withAlpha(d.color, 0.55), prio: 3 };
+  }
+  if (n.kind === "integration") {
+    const c = KIND_COLOR[d.kind] || KIND_COLOR.integration;
+    return { lines: [{ text: String(d.name).toUpperCase(), font: FONT_SMALL, color: c }], side: n.x >= 0 ? 1 : -1, border: withAlpha(c, 0.45), prio: 5 };
+  }
+  if (n.kind === "file") {
+    const label = clipLeft(`file:${d.path}`, FONT_BODY, 230);
+    const c = KIND_COLOR.file;
+    const text = d.running ? `✎ ${label}` : label;
+    return { lines: [{ text, font: FONT_BODY, color: c }], side: sideFor(n), border: withAlpha(c, d.running ? 0.8 : 0.35), prio: d.running ? 5 : 6, optional: !d.running };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Interaction
+
+const drag = { node: null, panning: false, sx: 0, sy: 0, moved: false, camX: 0, camY: 0 };
+let hover = null;
+let mouse = { x: -1, y: -1 };
+
+function hitTest(sx, sy) {
+  for (let i = hitAreas.length - 1; i >= 0; i--) {
+    const h = hitAreas[i];
+    if (sx >= h.x && sx <= h.x + h.w && sy >= h.y && sy <= h.y + h.h) return h.node;
+  }
+  let best = null, bestD = Infinity;
+  for (const n of nodes.values()) {
+    const [x, y] = toScreen(n.x, n.y);
+    const r = Math.max(8, n.r * sizeScale()) + 4;
+    const d = Math.hypot(sx - x, sy - y);
+    if (d < r && d < bestD) { best = n; bestD = d; }
+  }
+  return best;
+}
+
+canvas.addEventListener("mousedown", (e) => {
+  const n = hitTest(e.clientX, e.clientY);
+  drag.sx = e.clientX; drag.sy = e.clientY; drag.moved = false;
+  if (n) { drag.node = n; }
+  else { drag.panning = true; drag.camX = cam.x; drag.camY = cam.y; }
+  canvas.classList.add("dragging");
+});
+window.addEventListener("mousemove", (e) => {
+  mouse = { x: e.clientX, y: e.clientY };
+  if (drag.node) {
+    const [wx, wy] = toWorld(e.clientX, e.clientY);
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 3) drag.moved = true;
+    if (drag.moved) {
+      drag.node.x = wx; drag.node.y = wy; drag.node.fixed = true;
+      alpha = Math.max(alpha, 0.2);
+      autoFit = false;
+    }
+  } else if (drag.panning) {
+    const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+    if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; autoFit = false; }
+    cam.x = drag.camX - dx / cam.k; cam.y = drag.camY - dy / cam.k;
+  }
+});
+window.addEventListener("mouseup", () => {
+  drag.node = null; drag.panning = false;
+  canvas.classList.remove("dragging");
+});
+canvas.addEventListener("dblclick", (e) => {
+  const n = hitTest(e.clientX, e.clientY);
+  if (n) { n.fixed = false; alpha = Math.max(alpha, 0.3); }
+});
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  autoFit = false;
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  const k = Math.max(0.25, Math.min(3, cam.k * Math.exp(-e.deltaY * 0.0015)));
+  cam.k = k;
+  cam.x = wx - (e.clientX - W / 2) / k;
+  cam.y = wy - (e.clientY - H / 2) / k;
+}, { passive: false });
+canvas.addEventListener("mouseleave", () => { mouse = { x: -1, y: -1 }; });
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "f" || e.key === "F") { autoFit = true; }
+});
+document.getElementById("fit").addEventListener("click", () => { autoFit = true; });
+
+for (const b of document.querySelectorAll("#mode button")) {
+  b.addEventListener("click", () => { prefs.mode = b.dataset.mode; savePrefs(); syncControls(); rebuild(); autoFit = true; updateHud(); });
+}
+for (const b of document.querySelectorAll("[data-toggle]")) {
+  b.addEventListener("click", () => { prefs[b.dataset.toggle] = !prefs[b.dataset.toggle]; savePrefs(); syncControls(); rebuild(); });
+}
+function syncControls() {
+  for (const b of document.querySelectorAll("#mode button")) b.classList.toggle("on", b.dataset.mode === prefs.mode);
+  for (const b of document.querySelectorAll("[data-toggle]")) b.classList.toggle("on", Boolean(prefs[b.dataset.toggle]));
+}
+syncControls();
+
+// ---------------------------------------------------------------------------
+// HUD, banner and tooltip
+
+function esc(text) {
+  return String(text ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+}
+
+function updateHud() {
+  const dot = document.getElementById("dot");
+  const live = feed.connected && !bridgeDown;
+  dot.className = "dot " + (feed.mode === "demo" && live ? "demo" : live ? "on" : "off");
+  document.getElementById("origin").textContent = feed.mode === "demo" ? "demo data" : (feed.origin || "").replace(/^https?:\/\//, "");
+  const agents = (feed.model?.agents || []);
+  const shown = [...nodes.values()].filter((n) => n.kind === "agent" || n.kind === "subagent");
+  const working = agents.filter((a) => a.status === "working" || a.status === "starting").length;
+  const needs = agents.filter((a) => a.status === "needs-you").length;
+  document.getElementById("counts").innerHTML = live
+    ? `<b>${shown.length}</b> shown · <b>${working}</b> working · <span class="${needs ? "need" : ""}"><b>${needs}</b> need you</span>`
+    : "not connected";
+
+  const banner = document.getElementById("banner");
+  const head = document.getElementById("bannerHead");
+  const hint = document.getElementById("bannerHint");
+  if (bridgeDown) {
+    banner.classList.add("show");
+    head.textContent = "Lost the connection to T3 Graph.";
+    hint.innerHTML = "The window running <code>server.mjs</code> was closed or stopped. Start it again and this page reconnects by itself.";
+  } else if (!feed.connected) {
+    banner.classList.add("show");
+    head.textContent = feed.error || "Connecting to T3 Code…";
+    hint.innerHTML = esc(feed.hint || "");
+  } else if (shown.length === 0) {
+    banner.classList.add("show");
+    head.textContent = agents.length ? "No agents in this view." : "No threads in T3 Code yet.";
+    hint.innerHTML = agents.length ? "Nothing has run in the last 15 minutes. Switch to <b>Recent 6h</b> or <b>All</b>." : "Start a thread in T3 Code and it shows up here.";
+  } else {
+    banner.classList.remove("show");
+  }
+}
+
+function list(items) {
+  return `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
+}
+
+function tooltipHtml(n) {
+  const d = n.data;
+  const kv = (k, v) => (v ? `<div><span class="k">${esc(k)}</span> <span class="v">${esc(v)}</span></div>` : "");
+  if (n.kind === "agent" || n.kind === "subagent") {
+    let html = `<div class="t">${esc(d.title)}</div>`;
+    html += kv("model", [d.providerLabel, d.modelLabel, d.effort].filter(Boolean).join(" · "));
+    html += kv("status", d.statusText || d.status);
+    html += kv("branch", d.branch);
+    html += kv("worktree", d.worktree);
+    html += kv("mode", d.runtimeMode);
+    if (d.runStartedAt && LIVE.has(d.status)) html += kv("running since", ago(d.runStartedAt));
+    html += kv("updated", ago(d.updatedAt));
+    if (d.lastMessage) html += `<div class="sec"><span class="k">last message</span><div class="v">${esc(d.lastMessage)}</div></div>`;
+    if (d.files.length) html += `<div class="sec"><span class="k">files</span>${list(d.files.map((f) => `${esc(f.path)} <span class="k">${f.running ? "editing now" : ago(f.at)}</span>`))}</div>`;
+    const tools = [...d.integrations.map((t) => `${esc(t.name)} <span class="k">${t.calls} call${t.calls === 1 ? "" : "s"}${t.lastCall ? " · " + esc(t.lastCall) : ""}</span>`)];
+    if (d.shell) tools.push(`Terminal <span class="k">${d.shell.calls} command${d.shell.calls === 1 ? "" : "s"}${d.shell.lastCall ? " · " + esc(d.shell.lastCall) : ""}</span>`);
+    if (tools.length) html += `<div class="sec"><span class="k">tools</span>${list(tools)}</div>`;
+    if (d.background.length) html += `<div class="sec"><span class="k">background</span>${list(d.background.map((b) => `${esc(b.kind)} <span class="k">${esc(b.description || "")}</span>`))}</div>`;
+    return html;
+  }
+  if (n.kind === "project") {
+    return `<div class="t">${esc(d.title)}</div>${kv("folder", d.root)}${kv("agents", `${d.agentCount} total · ${d.activeCount} active · ${d.shown} shown`)}`;
+  }
+  if (n.kind === "integration") {
+    return `<div class="t">${esc(d.name)}</div>${list(d.users.map((u) => `${esc(u.agent)} <span class="k">${u.running ? "using now" : ago(u.at)} · ${u.calls}×${u.lastCall ? " · " + esc(u.lastCall) : ""}</span>`))}`;
+  }
+  if (n.kind === "file") {
+    return `<div class="t">${esc(d.path)}</div>${list(d.editors.map((e) => `${esc(e.agent)} <span class="k">${e.running ? "editing now" : ago(e.at)}${e.additions != null ? ` · +${e.additions}` : ""}${e.deletions ? ` −${e.deletions}` : ""}</span>`))}`;
+  }
+  if (n.kind === "watcher") {
+    return `<div class="t">${esc(d.kind)}</div>${kv("task", d.description)}${kv("agent", d.owner)}`;
+  }
+  if (n.kind === "you") {
+    const needing = (feed.model?.agents || []).filter((a) => a.status === "needs-you");
+    return `<div class="t">You</div>${needing.length ? list(needing.map((a) => `${esc(a.title)} <span class="k">${esc(a.statusText)}</span>`)) : `<div>Nothing is waiting on you.</div>`}`;
+  }
+  return "";
+}
+
+function updateTooltip() {
+  const tip = document.getElementById("tip");
+  if (!hover || drag.panning || drag.moved) { tip.style.display = "none"; return; }
+  tip.innerHTML = tooltipHtml(hover);
+  tip.style.display = "block";
+  const pad = 16;
+  let x = mouse.x + pad, y = mouse.y + pad;
+  const rect = tip.getBoundingClientRect();
+  if (x + rect.width > W - 8) x = mouse.x - rect.width - pad;
+  if (y + rect.height > H - 8) y = Math.max(8, H - rect.height - 8);
+  tip.style.left = `${x}px`; tip.style.top = `${y}px`;
+}
+
+function focusSet() {
+  if (!hover) return null;
+  const set = new Set([hover.id]);
+  for (const e of edges) {
+    if (e.type === "anchor") continue;
+    if (e.a === hover.id) set.add(e.b);
+    if (e.b === hover.id) set.add(e.a);
+  }
+  return set;
+}
+
+// ---------------------------------------------------------------------------
+// Main loop
+
+let firstFit = true;
+let lastHud = 0;
+function frame(time) {
+  for (let i = 0; i < 2 && alpha > 0.004; i++) step();
+  if (autoFit) {
+    if (firstFit && nodes.size > 1) { for (let i = 0; i < 200; i++) step(); fit(true); firstFit = false; }
+    else fit(false);
+  }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const vignette = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.75);
+  vignette.addColorStop(0, "#0c0f13");
+  vignette.addColorStop(1, "#06070a");
+  ctx.fillStyle = vignette;
+  ctx.fillRect(0, 0, W, H);
+  drawGrid();
+  hitAreas = [];
+  const focus = focusSet();
+  drawEdges(time, focus);
+  drawNodes(time, focus);
+  if (!drag.node && !drag.panning) {
+    const h = mouse.x >= 0 ? hitTest(mouse.x, mouse.y) : null;
+    hover = h;
+    canvas.classList.toggle("pointing", Boolean(h));
+  }
+  updateTooltip();
+  if (time - lastHud > 1000) { lastHud = time; updateHud(); }
+  requestAnimationFrame(frame);
+}
+
+connectFeed();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,1407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T3 Manager</title>
+<link rel="icon" href="data:,">
+<style>
+  /* Colors and type follow T3 Code's dark theme so the two read as one tool. */
+  :root {
+    color-scheme: dark;
+    --background: #000;
+    --foreground: #f5f5f5;
+    --surface: #111111;
+    --surface-2: #1a1a1a;
+    --accent: rgba(255, 255, 255, 0.04);
+    --row-hover: rgba(255, 255, 255, 0.06);
+    --row-selected: rgba(255, 255, 255, 0.08);
+    --muted-foreground: #a3a3a3;
+    --secondary-label: #8f8f8f;
+    --dim: #6b6b6b;
+    --border: rgba(255, 255, 255, 0.08);
+    --input: rgba(255, 255, 255, 0.12);
+    --primary: #346bf1;
+    --primary-hover: #2a5ee0;
+    --success: #34d399;
+    --warning: #fbbf24;
+    --error: #f87171;
+    --info: #60a5fa;
+    --radius: 0.5rem;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    --sidebar-width: 18rem;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--background); color: var(--foreground); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  svg.i { width: 16px; height: 16px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  svg.i.sm { width: 14px; height: 14px; }
+  .mono { font-family: var(--font-mono); }
+  .muted { color: var(--muted-foreground); }
+  .dim { color: var(--dim); }
+  .small { font-size: 13px; }
+  .xs { font-size: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .hidden { display: none !important; }
+  .ok { color: var(--success); }
+  .warn { color: var(--warning); }
+  .bad { color: var(--error); }
+  .info { color: var(--info); }
+
+  /* ---- Layout: sidebar + workspace, like T3 Code ---- */
+  .app { display: flex; height: 100vh; }
+  .sidebar { width: var(--sidebar-width); flex: none; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+  .workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+  .topbar { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 20px; border-bottom: 1px solid var(--border); font-size: 15px; }
+  .topbar .sep { color: var(--dim); }
+  .topbar .crumb { color: var(--muted-foreground); }
+  .topbar .crumb:hover { color: var(--foreground); }
+  .topbar .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+  main { flex: 1; overflow: auto; }
+  .page { max-width: 64rem; margin: 0 auto; padding: 28px 28px 80px; }
+
+  .side-head { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 18px; font-size: 15px; flex: none; }
+  .side-head b { font-weight: 650; }
+  .side-search { display: flex; align-items: center; gap: 10px; margin: 6px 10px; padding: 7px 10px; border-radius: var(--radius); color: var(--muted-foreground); }
+  .side-search:focus-within { background: var(--accent); }
+  .side-search input[type=text] { background: none; border: 0; outline: none; width: 100%; color: var(--foreground); font-size: 14px; padding: 0; border-radius: 0; }
+  .side-search input::placeholder { color: var(--muted-foreground); }
+  .side-link { display: flex; align-items: center; gap: 10px; margin: 0 10px; padding: 7px 10px; border-radius: var(--radius); color: var(--muted-foreground); font-size: 14px; }
+  .side-link:hover { background: var(--row-hover); color: var(--foreground); }
+  .side-link.on { background: var(--row-selected); color: var(--foreground); }
+  .side-link .count { margin-left: auto; font-size: 12px; color: var(--secondary-label); }
+  .side-label { display: flex; align-items: center; padding: 16px 20px 6px; font-size: 12px; color: var(--secondary-label); }
+  .side-label button { background: none; border: 0; color: var(--secondary-label); font-size: 12px; cursor: pointer; padding: 0; margin-left: 12px; display: inline-flex; align-items: center; }
+  .side-sub { display: flex; align-items: center; gap: 6px; width: 100%; padding: 14px 10px 6px; font-size: 12px; color: var(--secondary-label); background: none; border: 0; cursor: pointer; }
+  .side-sub:hover { color: var(--foreground); }
+  .orow { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--radius); font-size: 13px; color: var(--muted-foreground); }
+  .orow:hover { background: var(--row-hover); color: var(--foreground); }
+  .orow.on { background: var(--row-selected); color: var(--foreground); }
+  .orow .n { margin-left: auto; font-size: 12px; color: var(--secondary-label); }
+  .side-label button:hover { color: var(--foreground); }
+  .side-list { flex: 1; overflow: auto; padding: 0 10px 10px; min-height: 0; }
+  .srow { display: block; padding: 9px 10px 10px; border-radius: 10px; margin-bottom: 2px; cursor: pointer; }
+  .srow:hover { background: var(--row-hover); }
+  .srow.on { background: var(--row-selected); }
+  .srow .l1 { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
+  .srow .l1 .status { margin-left: auto; color: var(--secondary-label); }
+  .srow .l1 .status.warn { color: var(--warning); }
+  .srow .l1 .status.info { color: var(--info); }
+  .srow .l2 { font-size: 15px; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .srow .l3 { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--secondary-label); margin-top: 2px; white-space: nowrap; overflow: hidden; }
+  .side-foot { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: var(--radius); color: var(--muted-foreground); background: none; border: 0; cursor: pointer; }
+  .iconbtn:hover { background: var(--row-hover); color: var(--foreground); }
+  .iconbtn.on { background: var(--row-selected); color: var(--foreground); }
+  .conn { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-label); max-width: 170px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dim); flex: none; display: inline-block; }
+  .dot.on { background: var(--success); }
+  .dot.off { background: var(--error); }
+  .dot.demo { background: #a78bfa; }
+
+  /* Project badge: two letters on a tinted square, as in T3 Code's sidebar. */
+  .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 16px; padding: 0 3px; border-radius: 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.02em; color: var(--c); background: color-mix(in srgb, var(--c) 16%, transparent); flex: none; vertical-align: middle; }
+
+  /* ---- Type ---- */
+  h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 15px; font-weight: 600; margin: 32px 0 12px; }
+  h3 { font-size: 15px; font-weight: 600; margin: 0; }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--secondary-label); margin-bottom: 8px; }
+  .lead { font-size: 16px; line-height: 1.6; margin: 0; }
+  p { margin: 0 0 10px; }
+
+  /* ---- Surfaces ---- */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .card.flush { padding: 0; }
+  .card.link { cursor: pointer; }
+  .card.link:hover { background: #161616; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .two { display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; }
+  .three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 1100px) { .two, .three { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .sidebar { display: none; } }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--input); background: transparent; color: var(--foreground); font-size: 13px; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--row-hover); }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.primary:hover { background: var(--primary-hover); }
+  .btn.danger { color: var(--error); border-color: transparent; }
+  .btn.danger:hover { background: color-mix(in srgb, var(--error) 12%, transparent); }
+  .btn.ghost { border-color: transparent; color: var(--muted-foreground); }
+  .btn.ghost:hover { color: var(--foreground); }
+  .btn:disabled { opacity: 0.5; cursor: default; }
+
+  /* Status reads as colored text with an icon, never a filled pill. */
+  .status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 13px; color: var(--secondary-label); }
+
+  .bar { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.08); position: relative; overflow: hidden; }
+  .bar i { position: absolute; top: 0; bottom: 0; left: 0; border-radius: 4px; background: var(--primary); }
+  .bar i.part { background: color-mix(in srgb, var(--primary) 40%, transparent); }
+  .barlabel { display: flex; justify-content: space-between; font-size: 12px; color: var(--secondary-label); margin-bottom: 7px; }
+
+  .tabs { display: flex; gap: 2px; margin: 22px 0; padding: 3px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); width: fit-content; max-width: 100%; overflow-x: auto; }
+  .tabs button { background: none; border: 0; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
+  .tabs button:hover { color: var(--foreground); }
+  .tabs button.on { color: var(--foreground); background: var(--surface-2); }
+  .tabs .n { color: var(--dim); margin-left: 5px; }
+
+  .gamecard .top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted-foreground); }
+  .gamecard .top .status { margin-left: auto; }
+  .gamecard h3 { margin-top: 6px; font-size: 16px; }
+  .gamecard .pitch { color: var(--muted-foreground); font-size: 13px; margin: 6px 0 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 3em; }
+  .gamecard .foot { margin-top: 12px; }
+
+  .stat { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+  .stat small { font-size: 13px; color: var(--muted-foreground); font-weight: 400; margin-left: 6px; letter-spacing: 0; }
+
+  table.list { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.list th { text-align: left; font-weight: 600; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+  table.list td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  table.list tr:last-child td { border-bottom: 0; }
+  table.list tr.click { cursor: pointer; }
+  table.list tr.click:hover td { background: var(--accent); }
+
+  ul.lines { list-style: none; padding: 0; margin: 0; }
+  ul.lines li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; display: flex; gap: 10px; align-items: baseline; }
+  ul.lines li:last-child { border-bottom: 0; }
+  ul.lines li .when { margin-left: auto; color: var(--secondary-label); font-size: 13px; white-space: nowrap; }
+  ul.bullets { margin: 6px 0; padding-left: 20px; }
+  ul.bullets li { margin: 3px 0; }
+  .kind { font-size: 12px; color: var(--secondary-label); min-width: 72px; }
+
+  .cols h4 { margin: 0 0 10px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 7px; }
+  .cols h4 .n { color: var(--dim); font-weight: 400; }
+  .item { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; font-size: 14px; }
+  .item .note { color: var(--muted-foreground); font-size: 13px; margin-top: 2px; }
+
+  .history .month { font-size: 12px; color: var(--secondary-label); margin: 26px 0 8px; }
+  .hentry { border-radius: 10px; padding: 10px 12px; cursor: pointer; display: grid; grid-template-columns: 74px 1fr; gap: 12px; }
+  .hentry:hover { background: var(--accent); }
+  .hentry.open { background: var(--surface); }
+  .hentry .d { font-size: 13px; color: var(--secondary-label); padding-top: 1px; }
+  .hentry .h { font-size: 14px; }
+  .hentry .sub { font-size: 13px; color: var(--secondary-label); margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .hentry .more { margin-top: 8px; font-size: 14px; color: var(--muted-foreground); }
+
+  .milestones { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .ms { border-left: 2px solid var(--border); padding: 2px 0 2px 12px; }
+  .ms .d { font-size: 12px; color: var(--secondary-label); }
+  .ms .t { font-size: 14px; }
+
+  .file { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--radius); cursor: pointer; color: var(--foreground); }
+  .file:hover { background: var(--row-hover); }
+  .file > svg { color: var(--muted-foreground); }
+  .file .t { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .p { font-size: 12px; color: var(--secondary-label); margin-left: auto; text-align: right; white-space: nowrap; }
+
+  .callout { border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-top: 10px; background: color-mix(in srgb, var(--warning) 12%, transparent); color: #fde68a; }
+  .callout.bad { background: color-mix(in srgb, var(--error) 14%, transparent); color: #fecaca; }
+  .banner { border-radius: 12px; padding: 12px 14px; margin-bottom: 20px; font-size: 14px; background: color-mix(in srgb, var(--error) 12%, transparent); border: 1px solid color-mix(in srgb, var(--error) 30%, transparent); }
+  .banner .hint { color: var(--muted-foreground); font-family: var(--font-mono); font-size: 12px; margin-top: 6px; word-break: break-word; }
+
+  .path { font-family: var(--font-mono); font-size: 12px; color: var(--secondary-label); word-break: break-all; }
+
+  .switch { position: relative; width: 32px; height: 18px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); border: 0; cursor: pointer; flex: none; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #d4d4d4; transition: left 0.12s; }
+  .switch.on { background: var(--primary); }
+  .switch.on::after { left: 16px; background: #fff; }
+
+  input[type=text], input[type=number], input[type=time], select, textarea {
+    background: transparent; border: 1px solid var(--input); border-radius: var(--radius); padding: 7px 10px; color: var(--foreground); width: 100%; font-size: 14px;
+  }
+  select option { background: #111; }
+  textarea { min-height: 110px; resize: vertical; line-height: 1.5; }
+  textarea.code { font-family: var(--font-mono); font-size: 12.5px; min-height: 300px; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary); }
+  .field { margin-bottom: 16px; }
+  .field > label { display: block; font-size: 13px; color: var(--muted-foreground); margin-bottom: 6px; }
+  .field .help { font-size: 12px; color: var(--secondary-label); margin-top: 6px; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--surface-2); }
+  .seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--muted-foreground); cursor: pointer; border-radius: 6px; }
+  .seg button.on { color: var(--foreground); background: rgba(255, 255, 255, 0.1); }
+  .days button { min-width: 32px; }
+
+  .modal-bg { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: 7vh 16px; overflow: auto; }
+  .modal { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; width: min(720px, 100%); padding: 20px 22px; }
+  .modal.wide { width: min(960px, 100%); }
+  .modal .mhead { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .modal .mhead h3 { font-size: 17px; }
+
+  .md { font-size: 14px; line-height: 1.65; }
+  .md h1, .md h2, .md h3, .md h4 { margin: 20px 0 8px; font-weight: 600; }
+  .md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; } .md h4 { font-size: 14px; }
+  .md p { margin: 8px 0; }
+  .md code { font-family: var(--font-mono); font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .md pre { background: #0a0a0a; border: 1px solid var(--border); padding: 10px 12px; border-radius: 10px; overflow: auto; }
+  .md pre code { background: none; padding: 0; }
+  .md table { border-collapse: collapse; margin: 12px 0; font-size: 13.5px; display: block; overflow-x: auto; }
+  .md th { text-align: left; font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .md td { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .md blockquote { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--border); color: var(--muted-foreground); }
+  .md ul, .md ol { padding-left: 22px; }
+  .md hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+  .md a { color: var(--info); }
+
+  .empty { text-align: center; padding: 60px 20px; color: var(--muted-foreground); }
+  .empty h3 { color: var(--foreground); margin-bottom: 6px; }
+  .saved { color: var(--success); font-size: 12px; }
+  details summary { cursor: pointer; color: var(--muted-foreground); font-size: 13px; }
+
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--surface-2); border: 1px solid var(--border); padding: 9px 14px; border-radius: 10px; font-size: 14px; z-index: 60; display: none; max-width: 90vw; }
+  #toast.err { color: #fecaca; border-color: color-mix(in srgb, var(--error) 40%, transparent); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="side-head"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg><span><b>T3</b> Manager</span></div>
+    <label class="side-search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="text" placeholder="Search games" autocomplete="off"></label>
+    <a class="side-link" href="#/" data-nav="games"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Studio</a>
+    <a class="side-link" href="#/agents" data-nav="agents"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01M2 14h2M20 14h2"/></svg>Agents<span class="count" id="n-agents"></span></a>
+    <a class="side-link" href="#/schedule" data-nav="schedule"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Schedule<span class="count" id="n-next"></span></a>
+    <div class="side-label">Games<span class="grow"></span><button id="toggle-hidden" class="hidden"></button><button id="new-game" title="New game"><svg class="i sm" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="side-list" id="side-list"></div>
+    <div class="side-foot">
+      <a class="iconbtn" href="#/settings" data-nav="settings" title="Settings"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></a>
+      <div class="conn" id="conn"><span class="dot"></span><span>starting</span></div>
+    </div>
+  </aside>
+  <section class="workspace">
+    <div class="topbar" id="topbar"></div>
+    <main id="main"></main>
+  </section>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const BADGE_COLORS = ["#34d399", "#a78bfa", "#60a5fa", "#fbbf24", "#f472b6", "#2dd4bf", "#fb923c", "#a3e635"];
+
+const ICONS = {
+  check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="M12 8v4M12 16h.01"/>',
+  spin: '<path d="M21 12a9 9 0 1 1-6.2-8.6"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4M12 16h.01"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+  threads: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/>',
+  play: '<path d="m7 4 13 8-13 8z"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  memory: '<path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 3.8 2.5 5 .8.8 1.5 1.9 1.5 3v1h4v-1c0-1.1.7-2.2 1.5-3 1.3-1.2 2.5-2.8 2.5-5a6 6 0 0 0-6-6zM10 21h4"/>',
+  coin: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2s1 1.7 3 2 3 1 3 2.2-1.3 2-3 2c-1.4 0-2.5-.6-3-1.6M12 6v2M12 16v2"/>',
+};
+const icon = (name, cls = "sm") => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[name] ?? ""}</svg>`;
+
+function colorFor(key) {
+  let h = 0;
+  for (const ch of String(key ?? "")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return BADGE_COLORS[h % BADGE_COLORS.length];
+}
+
+function initials(title) {
+  const words = String(title || "?").replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/).filter(Boolean);
+  if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] ?? "?").slice(0, 2).toUpperCase();
+}
+
+const badge = (title, key) => `<span class="badge" style="--c:${colorFor(key ?? title)}">${esc(initials(title))}</span>`;
+const roleColor = (role) => role?.color || colorFor(role?.id ?? role?.roleId ?? role?.name);
+const roleOf = (roleId) => state.roles.find((x) => x.id === roleId);
+
+function ago(t) {
+  if (!t) return "never";
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 0) return until(t);
+  if (s < 60) return "now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `${h}h`;
+  const d = Math.round(h / 24);
+  if (d < 45) return `${d}d`;
+  return new Date(t).toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function until(t) {
+  if (!t) return "";
+  const s = Math.round((t - Date.now()) / 1000);
+  if (s <= 0) return "due now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `in ${m}m`;
+  const h = Math.round(m / 60);
+  if (h < 36) return `in ${h}h`;
+  return `in ${Math.round(h / 24)}d`;
+}
+
+const fmtTime = (t) => (t ? new Date(t).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
+const fmtDate = (t) => (t ? new Date(t).toLocaleDateString([], { month: "short", day: "numeric" }) : "");
+
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: { "content-type": "application/json", "x-t3-manager": "1" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+let toastTimer = null;
+function toast(text, isError = false) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.className = isError ? "err" : "";
+  el.style.display = "block";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.style.display = "none"), isError ? 6000 : 2500);
+}
+
+async function act(fn, okText) {
+  try {
+    const result = await fn();
+    if (okText) toast(okText);
+    return result;
+  } catch (error) {
+    toast(error.message, true);
+    return null;
+  }
+}
+
+// A small Markdown renderer for documents and shelf files: headings, lists, tables, code, quotes, emphasis.
+function md(src) {
+  const lines = String(src ?? "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  const inline = (s) =>
+    esc(s)
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push(`<pre><code>${esc(buf.join("\n"))}</code></pre>`);
+      continue;
+    }
+    const h = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (h) {
+      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      i++;
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line) && i + 1 < lines.length && /^\s*\|[\s:|-]+\|\s*$/.test(lines[i + 1])) {
+      const cells = (l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      const head = cells(line);
+      i += 2;
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(cells(lines[i++]));
+      out.push(`<table><tr>${head.map((c) => `<th>${inline(c)}</th>`).join("")}</tr>${rows.map((r) => `<tr>${r.map((c) => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</table>`);
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+[.)]\s+/.test(line)) {
+      const ordered = /^\s*\d+[.)]\s+/.test(line);
+      const items = [];
+      while (i < lines.length && (/^\s*[-*+]\s+/.test(lines[i]) || /^\s*\d+[.)]\s+/.test(lines[i]) || (/^\s{2,}\S/.test(lines[i]) && items.length))) {
+        const l = lines[i++];
+        if (/^\s{2,}\S/.test(l) && !/^\s*([-*+]|\d+[.)])\s+/.test(l)) items[items.length - 1] += " " + l.trim();
+        else items.push(l.replace(/^\s*([-*+]|\d+[.)])\s+/, ""));
+      }
+      out.push(`<${ordered ? "ol" : "ul"}>${items.map((it) => `<li>${inline(it)}</li>`).join("")}</${ordered ? "ol" : "ul"}>`);
+      continue;
+    }
+    if (/^>\s?/.test(line)) {
+      const buf = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ""));
+      out.push(`<blockquote>${inline(buf.join(" "))}</blockquote>`);
+      continue;
+    }
+    if (/^---+\s*$/.test(line)) {
+      out.push("<hr>");
+      i++;
+      continue;
+    }
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    const buf = [line];
+    i++;
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*[-*+]\s|\s*\d+[.)]\s|>|\s*\|)/.test(lines[i])) buf.push(lines[i++]);
+    out.push(`<p>${inline(buf.join(" "))}</p>`);
+  }
+  return out.join("\n");
+}
+
+const stripFrontmatter = (text) => String(text ?? "").replace(/^---\n[\s\S]*?\n---\n?/, "");
+
+// ---------------------------------------------------------------------------
+// Modal
+
+function openModal(html, { wide = false } = {}) {
+  closeModal();
+  const bg = document.createElement("div");
+  bg.className = "modal-bg";
+  bg.id = "modal";
+  bg.innerHTML = `<div class="modal ${wide ? "wide" : ""}">${html}</div>`;
+  bg.addEventListener("mousedown", (e) => {
+    if (e.target === bg) closeModal();
+  });
+  document.body.appendChild(bg);
+  return bg.firstElementChild;
+}
+const closeModal = () => document.getElementById("modal")?.remove();
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeModal();
+});
+
+async function viewFile(filePath, title) {
+  const m = openModal(`<div class="mhead"><h3 class="grow">${esc(title || filePath)}</h3><button class="btn ghost" data-close>Close</button></div><div class="path">${esc(filePath)}</div><div class="md" id="fileview"><p class="muted">Loading…</p></div>`, { wide: true });
+  m.querySelector("[data-close]").onclick = closeModal;
+  try {
+    const data = await api("GET", `/api/file?path=${encodeURIComponent(filePath)}`);
+    m.querySelector("#fileview").innerHTML = /\.(md|markdown|mdx|txt)$/i.test(filePath) || !/\./.test(filePath.split(/[\\/]/).pop()) ? md(stripFrontmatter(data.text)) : `<pre><code>${esc(data.text)}</code></pre>`;
+  } catch (error) {
+    m.querySelector("#fileview").innerHTML = `<p class="muted">${esc(error.message)}</p>`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// State
+
+let state = null;
+let route = { page: "games" };
+let gameTab = "overview";
+let gameCache = null;
+let showHidden = false;
+let showOthers = false;
+let search = "";
+
+async function loadState() {
+  try {
+    state = await api("GET", "/api/state");
+  } catch {
+    // keep the last state on screen
+  }
+  renderSidebar();
+}
+
+// ---------------------------------------------------------------------------
+// Status words, the way T3 Code's sidebar shows them
+
+function gameStatus(g) {
+  if (g.needsYou) return `<span class="status warn">${icon("shield")}Needs you</span>`;
+  if (g.working) return `<span class="status info">${icon("spin")}Working</span>`;
+  return `<span class="status">${ago(g.lastActivity)}</span>`;
+}
+
+function runStatus(r) {
+  if (r.status === "running") return `<span class="status info">${icon("spin")}Running</span>`;
+  if (r.status === "completed") return `<span class="status ok">${icon("check")}Done</span>`;
+  if (r.status === "needs-you") return `<span class="status warn">${icon("shield")}Needs you</span>`;
+  if (r.status === "failed") return `<span class="status bad">${icon("alert")}Failed</span>`;
+  return `<span class="status" style="color:var(--secondary-label)">Skipped</span>`;
+}
+
+function threadStatus(t) {
+  if (t.status === "working") return `<span class="status info">${icon("spin")}Working</span>`;
+  if (t.status === "needs-you") return `<span class="status warn">${icon("shield")}${esc(t.statusText.replace(/^needs /, "Needs "))}</span>`;
+  if (t.status === "error") return `<span class="status bad">${icon("alert")}${esc(t.statusText)}</span>`;
+  return "";
+}
+
+// ---------------------------------------------------------------------------
+// Sidebar
+
+function renderSidebar() {
+  const conn = $("#conn");
+  if (!state) {
+    conn.innerHTML = `<span class="dot off"></span><span>not answering</span>`;
+    return;
+  }
+  const sum = state.summaries;
+  const label = state.app.demo ? "demo data" : state.connection.connected ? (sum.enabled && (sum.queued || sum.running) ? `summarizing ${sum.queued + sum.running}` : "connected") : "not connected";
+  conn.innerHTML = `<span class="dot ${state.app.demo ? "demo" : state.connection.connected ? "on" : "off"}"></span><span title="${esc(state.connection.origin || "")}">${esc(label)}</span>`;
+  $("#n-agents").textContent = state.agents.running ? `${state.agents.running} running` : String(state.roles.length || "");
+  const next = state.assignments.filter((a) => a.enabled && a.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt)[0];
+  $("#n-next").textContent = !state.agents.enabled ? "paused" : next ? until(next.nextRunAt) : "";
+
+  const hiddenCount = state.games.filter((g) => g.hidden).length;
+  const th = $("#toggle-hidden");
+  th.classList.toggle("hidden", !hiddenCount);
+  th.textContent = showHidden ? "Hide hidden" : `${hiddenCount} hidden`;
+  const q = search.trim().toLowerCase();
+  const match = (g) => (showHidden || !g.hidden) && (!q || g.title.toLowerCase().includes(q));
+  const games = state.games.filter((g) => g.kind === "game" && match(g));
+  const others = state.games.filter((g) => g.kind !== "game" && match(g));
+  const selected = route.page === "game" ? route.id : null;
+  let html =
+    games
+      .map(
+        (g) => `<a class="srow ${g.id === selected ? "on" : ""}" href="#/game/${encodeURIComponent(g.id)}">
+      <div class="l1">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
+      <div class="l2">${esc(g.title)}</div>
+      <div class="l3">${icon("threads")}${g.threadCount} thread${g.threadCount === 1 ? "" : "s"}${g.progress.pct != null ? ` · ${g.progress.pct}%` : ""}${g.assignmentCount ? ` · ${g.assignmentCount} agent${g.assignmentCount === 1 ? "" : "s"}` : ""}</div>
+    </a>`,
+      )
+      .join("") || `<div class="dim small" style="padding:8px 10px">${q ? "No match." : "No games yet."}</div>`;
+  if (others.length) {
+    html += `<button class="side-sub" id="toggle-others">${showOthers ? "▾" : "▸"} Other projects<span style="margin-left:auto">${others.length}</span></button>`;
+    if (showOthers || others.some((g) => g.id === selected))
+      html += others.map((g) => `<a class="orow ${g.id === selected ? "on" : ""}" href="#/game/${encodeURIComponent(g.id)}">${badge(g.title, g.id)}<span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(g.title)}</span><span class="n">${g.threadCount}</span></a>`).join("");
+  }
+  $("#side-list").innerHTML = html;
+  $("#toggle-others")?.addEventListener("click", () => {
+    showOthers = !showOthers;
+    renderSidebar();
+  });
+  setNav();
+}
+
+$("#search").addEventListener("input", (e) => {
+  search = e.target.value;
+  renderSidebar();
+});
+$("#new-game").addEventListener("click", () => newGameForm());
+$("#toggle-hidden").addEventListener("click", () => {
+  showHidden = !showHidden;
+  renderSidebar();
+  if (route.page === "games") render(true);
+});
+
+function setNav() {
+  const map = { games: "games", game: null, agents: "agents", role: "agents", schedule: "schedule", settings: "settings" };
+  for (const a of document.querySelectorAll("[data-nav]")) a.classList.toggle("on", a.dataset.nav === map[route.page]);
+}
+
+function topbar(parts, right = "") {
+  $("#topbar").innerHTML = parts.map((p, i) => (i < parts.length - 1 ? `${p}<span class="sep">/</span>` : `<span>${p}</span>`)).join("") + (right ? `<div class="right">${right}</div>` : "");
+}
+
+function connectionBanner() {
+  if (!state || state.app.demo || state.connection.connected) return "";
+  return `<div class="banner"><b>Not connected to T3 Code.</b> ${esc(state.connection.error || "Waiting for T3 Code…")}${state.connection.hint ? `<div class="hint">${esc(state.connection.hint)}</div>` : ""}</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// Routing
+
+function parseRoute() {
+  const h = location.hash.replace(/^#/, "") || "/";
+  const parts = h.split("/").filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === "game" && parts[1]) return { page: "game", id: parts[1], tab: parts[2] };
+  if (parts[0] === "role" && parts[1]) return { page: "role", id: parts[1] };
+  if (parts[0] === "agents") return { page: "agents" };
+  if (parts[0] === "schedule") return { page: "schedule" };
+  if (parts[0] === "settings") return { page: "settings" };
+  return { page: "games" };
+}
+
+window.addEventListener("hashchange", () => {
+  closeModal();
+  const prev = route;
+  route = parseRoute();
+  if (route.page === "game" && (prev.page !== "game" || prev.id !== route.id)) {
+    gameCache = null;
+    gameTab = route.tab || "overview";
+  }
+  renderSidebar();
+  $("#main").scrollTop = 0;
+  render(true);
+});
+
+// Editing in progress pauses re-rendering so typing isn't wiped by the refresh.
+function busy() {
+  const el = document.activeElement;
+  return Boolean(document.getElementById("modal")) || (el && el.id !== "search" && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
+}
+
+async function render(force = false) {
+  setNav();
+  if (!force && busy()) return;
+  const main = $("#main");
+  if (!state) {
+    topbar(["T3 Manager"]);
+    main.innerHTML = `<div class="page"><div class="empty"><h3>Starting…</h3><p>Waiting for T3 Manager's server.</p></div></div>`;
+    return;
+  }
+  if (route.page === "games") main.innerHTML = renderStudio();
+  else if (route.page === "game") await renderGame(main, force);
+  else if (route.page === "agents") main.innerHTML = renderAgents();
+  else if (route.page === "role") await renderRole(main);
+  else if (route.page === "schedule") main.innerHTML = renderSchedule();
+  else if (route.page === "settings") await renderSettings(main);
+  wire(main);
+}
+
+// ---------------------------------------------------------------------------
+// Studio (home)
+
+function progressBar(p) {
+  if (!p || p.pct == null) return `<div class="barlabel"><span>Not summarized yet</span></div><div class="bar"></div>`;
+  const donePct = p.total ? (p.done / p.total) * 100 : 0;
+  return `<div class="barlabel"><span>${p.done} of ${p.total} done${p.doing ? `, ${p.doing} in progress` : ""}</span><span>${p.pct}%</span></div><div class="bar"><i class="part" style="width:${p.pct}%"></i><i style="width:${donePct}%"></i></div>`;
+}
+
+function renderStudio() {
+  const games = state.games.filter((g) => g.kind === "game" && (showHidden || !g.hidden));
+  const others = state.games.filter((g) => g.kind !== "game" && (showHidden || !g.hidden));
+  const notable = state.runs.filter((r) => r.report?.needsAttention || r.status === "needs-you" || r.status === "failed").slice(0, 4);
+  topbar(["Studio"], `<button class="btn primary" data-act="new-game">${icon("plus")}New game</button>`);
+  let html = `<div class="page">${connectionBanner()}<div class="row" style="margin-bottom:20px"><h1 class="grow">Studio</h1><span class="muted small">${games.length} game${games.length === 1 ? "" : "s"}</span></div>`;
+  if (!games.length) return html + `<div class="empty"><h3>No games yet</h3><p>Every project you open in T3 Code shows up here, and games you work on from other threads are found on their own.</p></div></div>`;
+  html += `<div class="grid">`;
+  for (const g of games) {
+    html += `<div class="card link gamecard" data-href="#/game/${encodeURIComponent(g.id)}">
+      <div class="top">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
+      <h3>${esc(g.title)}</h3>
+      <div class="pitch">${esc(g.pitch || (g.threadCount ? `Reading ${g.threadCount} threads (${g.summarized} done)` : "No agent work yet."))}</div>
+      ${progressBar(g.progress)}
+      <div class="meta foot"><span class="status">${icon("threads")}${g.threadCount}</span>${g.assignmentCount ? `<span class="status">${icon("bot")}${g.assignmentCount}${g.nextRunAt ? ` · next ${until(g.nextRunAt)}` : ""}</span>` : ""}${g.hidden ? "<span>hidden</span>" : ""}</div>
+    </div>`;
+  }
+  html += `</div>`;
+  if (notable.length) html += `<h2>Needs a look</h2><div class="grid">${notable.map(runCard).join("")}</div>`;
+  if (others.length) html += `<h2>Other projects</h2><p class="muted small">Projects that aren't games. Threads in them that worked on a game show up under that game too.</p><div class="card" style="padding:6px">${others.map((g) => `<a class="file" href="#/game/${encodeURIComponent(g.id)}">${badge(g.title, g.id)}<span class="t">${esc(g.title)}</span><span class="p">${g.threadCount} thread${g.threadCount === 1 ? "" : "s"} · ${ago(g.lastActivity)}</span></a>`).join("")}</div>`;
+  return html + `</div>`;
+}
+
+// ---------------------------------------------------------------------------
+// One game
+
+async function renderGame(main, force) {
+  if (!gameCache || gameCache.id !== route.id || force) {
+    try {
+      gameCache = await api("GET", `/api/games/${encodeURIComponent(route.id)}`);
+    } catch (error) {
+      topbar([`<a class="crumb" href="#/">Studio</a>`, "Not found"]);
+      main.innerHTML = `<div class="page"><div class="empty"><h3>Can't open this game</h3><p>${esc(error.message)}</p></div></div>`;
+      return;
+    }
+  }
+  const g = gameCache;
+  const sheet = g.sheet;
+  const tabs = [
+    ["overview", "Overview"],
+    ["progress", "Progress", sheet?.progress?.length],
+    ["history", "History", g.threads.length + g.runs.filter((r) => r.status !== "skipped").length],
+    ["memory", "Memory"],
+    ["agents", "Agents", g.assignments.length],
+    ["files", "Files", g.docs.length],
+  ];
+  const tabName = tabs.find((t) => t[0] === gameTab)?.[1] ?? "Overview";
+  topbar([`<a class="crumb" href="#/">Studio</a>`, `${badge(g.title, g.id)} <a class="crumb" href="#/game/${encodeURIComponent(g.id)}" data-tab-reset>${esc(g.title)}</a>`, tabName], `<button class="btn" data-act="refresh">${icon("refresh")}Refresh summary</button>`);
+  let body = "";
+  if (gameTab === "overview") body = gameOverview(g);
+  else if (gameTab === "progress") body = gameProgress(g);
+  else if (gameTab === "history") body = gameHistory(g);
+  else if (gameTab === "memory") body = gameMemory(g);
+  else if (gameTab === "agents") body = gameAgents(g);
+  else if (gameTab === "files") body = gameFiles(g);
+  const stages = ["", "idea", "prototype", "in development", "beta", "live", "retired"];
+  main.innerHTML = `<div class="page">${connectionBanner()}
+    <div class="row" style="align-items:flex-start">
+      <div class="grow">
+        <h1>${esc(g.title)}</h1>
+        <div class="meta" style="margin-top:8px">
+          <select id="stage" style="width:auto;height:28px;padding:2px 8px;font-size:13px" title="Stage">${stages.map((s) => `<option value="${s}" ${(g.stageSetByOwner ? g.stage : "") === s ? "selected" : ""}>${s ? s : g.stage && !g.stageSetByOwner ? `${g.stage} (from summary)` : "Stage: auto"}</option>`).join("")}</select>
+          ${g.needsYou ? `<span class="status warn">${icon("shield")}${g.needsYou} need${g.needsYou > 1 ? "" : "s"} you</span>` : ""}
+          ${g.working ? `<span class="status info">${icon("spin")}${g.working} working</span>` : ""}
+          <span>Active ${ago(g.lastActivity)} ago</span>
+          ${g.sheetAt ? `<span title="${esc(fmtTime(g.sheetAt))}">Summary ${ago(g.sheetAt)} ago</span>` : ""}
+        </div>
+        <div class="path" style="margin-top:8px">${esc(g.root || "")}</div>
+      </div>
+      <div class="row">${g.loose ? "" : `<button class="btn ghost" data-act="rename">Rename</button>${g.auto ? "" : `<button class="btn ghost" data-act="set-kind" data-kind="${g.kind === "game" ? "other" : "game"}">${g.kind === "game" ? "Not a game" : "It's a game"}</button>`}<button class="btn ghost" data-act="hide">${g.hidden ? "Unhide" : "Hide"}</button>`}</div>
+    </div>
+    ${g.auto ? `<div class="card" style="margin-top:18px"><div class="row" style="align-items:flex-start"><div class="grow"><b>Found in your threads.</b> <span class="muted">T3 Manager made this game from ${g.threadCount} thread${g.threadCount === 1 ? "" : "s"} in other projects. Give it a folder and a T3 Code project so agents can work on it.</span></div><button class="btn primary" data-act="create-project">Create project</button><button class="btn ghost" data-act="set-kind" data-kind="other">Not a game</button></div></div>` : ""}
+    ${g.loose ? `<div class="card" style="margin-top:18px"><span class="muted">Threads that aren't in any T3 Code project, such as scratch threads. The ones that worked on a game also show up under that game.</span></div>` : ""}
+    <div class="tabs">${tabs.map(([id, label, n]) => `<button data-tab="${id}" class="${gameTab === id ? "on" : ""}">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
+    ${body}</div>`;
+  $("#stage", main).onchange = async (e) => {
+    gameCache = (await act(() => api("PUT", `/api/games/${encodeURIComponent(g.id)}`, { stage: e.target.value || null }), "Stage saved")) ?? gameCache;
+    e.target.blur();
+    await loadState();
+    render(true);
+  };
+}
+
+function gameOverview(g) {
+  const s = g.sheet;
+  const latest = g.runs.filter((r) => r.report || ["running", "failed", "needs-you"].includes(r.status)).slice(0, 3);
+  const needs = g.threads.filter((t) => t.status === "needs-you");
+  let html = "";
+  if (!s) html += `<div class="card" style="margin-bottom:12px"><p class="muted" style="margin:0">${g.threads.length ? `Reading this game's threads and documents (${g.summarized} of ${g.threadCount} threads done). The summary shows up here when it's ready.` : "No threads yet. When agents work on this project, their work is summarized here."}</p></div>`;
+  html += `<div class="two">
+    <div class="card">
+      <div class="label">What it is</div>
+      <p class="lead">${esc(s?.pitch || g.manifest?.description || "Not summarized yet.")}</p>
+      ${s?.coreLoop ? `<div class="label" style="margin-top:18px">Core loop</div><p style="margin:0">${esc(s.coreLoop)}</p>` : ""}
+    </div>
+    <div class="card">
+      <div class="label">Progress</div>
+      <div class="stat">${g.progress.pct == null ? "–" : g.progress.pct + "%"}<small>${g.progress.total ? `${g.progress.total - g.progress.done - g.progress.doing} to go` : ""}</small></div>
+      <div style="margin-top:12px">${progressBar(g.progress)}</div>
+      <div class="meta" style="margin-top:14px"><span class="status">${icon("threads")}${g.threadCount} threads</span><span class="status">${icon("file")}${g.docs.length} docs</span><span class="status">${icon("bot")}${g.assignments.length} agents</span></div>
+    </div>
+  </div>`;
+  if (needs.length) html += `<h2>Waiting on you in T3 Code</h2><div class="card" style="padding:0 18px"><ul class="lines">${needs.map((t) => `<li>${threadStatus(t)}<span class="grow">${esc(t.title)}</span><span class="when">${ago(t.updatedAt)}</span></li>`).join("")}</ul></div>`;
+  if (s?.nextUp?.length) html += `<h2>Next up</h2><div class="card" style="padding:0 18px"><ul class="lines">${s.nextUp.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></div>`;
+  if (latest.length) html += `<h2>From the agents</h2><div class="grid">${latest.map(runCard).join("")}</div>`;
+  if (s?.milestones?.length) html += `<h2>Milestones</h2><div class="milestones">${s.milestones.map((m) => `<div class="ms"><div class="d">${esc(m.date)}</div><div class="t">${esc(m.text)}</div></div>`).join("")}</div>`;
+  const recent = g.threads.filter((t) => t.digest && !t.digest.empty).slice(0, 6);
+  if (recent.length) html += `<h2>Recent work</h2><div class="card" style="padding:0 18px"><ul class="lines">${recent.map((t) => `<li><span class="kind">${esc(t.digest.kind)}</span><span class="grow">${esc(t.digest.headline)}</span><span class="when">${ago(t.updatedAt)}</span></li>`).join("")}</ul></div>`;
+  return html;
+}
+
+function gameProgress(g) {
+  const items = g.sheet?.progress ?? [];
+  if (!items.length) return `<div class="empty"><h3>No progress sheet yet</h3><p>It's built from the game's design documents and every thread's summary.</p></div>`;
+  const col = (st, title, ic, cls) => {
+    const list = items.filter((p) => p.state === st);
+    return `<div class="cols"><h4><span class="${cls}" style="display:inline-flex">${icon(ic)}</span>${title}<span class="n">${list.length}</span></h4>${list.map((p) => `<div class="item"><div>${esc(p.name)}</div>${p.note ? `<div class="note">${esc(p.note)}</div>` : ""}</div>`).join("") || `<div class="dim small">Nothing here.</div>`}</div>`;
+  };
+  return `<div style="margin-bottom:22px">${progressBar(g.progress)}</div><div class="three">${col("done", "Done", "check", "ok")}${col("in_progress", "In progress", "spin", "info")}${col("not_started", "Not started", "clock", "dim")}</div>`;
+}
+
+function gameHistory(g) {
+  const entries = [];
+  for (const t of g.threads) entries.push({ type: "thread", at: t.createdAt ?? t.updatedAt, t, d: t.digest });
+  for (const r of g.runs) if (r.status !== "skipped") entries.push({ type: "run", at: r.startedAt, r });
+  entries.sort((a, b) => b.at - a.at);
+  if (!entries.length) return `<div class="empty"><h3>No history yet</h3><p>Every agent thread in this project shows up here in plain English.</p></div>`;
+  let html = `<p class="muted small">Everything agents did on this game, newest first. Click an entry for details.</p><div class="history">`;
+  let month = "";
+  for (const e of entries) {
+    const m = new Date(e.at).toLocaleDateString([], { month: "long", year: "numeric" });
+    if (m !== month) {
+      month = m;
+      html += `<div class="month">${esc(m)}</div>`;
+    }
+    if (e.type === "thread") {
+      const { t, d } = e;
+      html += `<div class="hentry" data-toggle>
+        <div class="d">${esc(fmtDate(e.at))}</div>
+        <div>
+          <div class="h">${esc(d?.headline || t.title)}</div>
+          <div class="sub"><span>${d ? esc(d.kind) : "not summarized yet"}</span>${threadStatus(t)}${t.scheduled ? "<span>scheduled</span>" : ""}${t.fromProject ? `<span>in ${esc(t.fromProject)}</span>` : ""}${!t.fromProject && d?.game && g.kind !== "game" ? `<span>about ${esc(d.game)}</span>` : ""}</div>
+          <div class="more hidden">
+            ${d?.details?.length ? `<ul class="bullets">${d.details.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}
+            ${d?.decisions?.length ? `<p><b>Decided:</b> ${d.decisions.map(esc).join("; ")}</p>` : ""}
+            ${d?.open?.length ? `<p><b>Left open:</b> ${d.open.map(esc).join("; ")}</p>` : ""}
+            <div class="xs dim">Thread "${esc(t.title)}"${t.model ? ` · ${esc(t.model)}` : ""} · last active ${esc(fmtTime(t.updatedAt))}</div>
+          </div>
+        </div>
+      </div>`;
+    } else {
+      const r = e.r;
+      html += `<div class="hentry" data-run="${esc(r.id)}">
+        <div class="d">${esc(fmtDate(e.at))}</div>
+        <div><div class="h">${esc(r.report?.summary || r.error || (r.status === "running" ? "Working…" : r.status))}</div>
+        <div class="sub"><span class="status" style="color:${roleColor({ roleId: r.roleId, color: roleOf(r.roleId)?.color })}">${icon("bot")}${esc(r.roleName)}</span>${runStatus(r)}</div></div>
+      </div>`;
+    }
+  }
+  return html + `</div>`;
+}
+
+function gameMemory(g) {
+  const s = g.sheet;
+  const notes = g.docs.filter((d) => d.kind === "notes");
+  return `<div class="two">
+    <div>
+      <div class="card"><div class="label">Decisions</div>${s?.decisions?.length ? `<ul class="lines">${s.decisions.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : `<p class="dim small" style="margin:0">None recorded yet.</p>`}</div>
+      <div class="card" style="margin-top:12px"><div class="label">Rules agents follow here</div>${s?.rules?.length ? `<ul class="lines">${s.rules.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : `<p class="dim small" style="margin:0">None recorded yet.</p>`}</div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="margin-bottom:8px"><div class="label grow" style="margin:0">Your notes</div><span class="saved hidden" id="notes-ok">Saved</span><button class="btn" data-act="save-notes">Save</button></div>
+        <p class="muted small">Anything the summary and the agents should know about this game. Notes from another assistant can go here too.</p>
+        <textarea id="notes" style="min-height:180px">${esc(g.notes)}</textarea>
+        <div class="path" style="margin-top:6px">${esc(g.notesPath)}</div>
+      </div>
+    </div>
+    <div>
+      <div class="card"><div class="label">Agent notes in the folder</div>${notes.length ? notes.map(fileRow).join("") : `<p class="dim small" style="margin:0">No CLAUDE.md, AGENTS.md or handoff notes found.</p>`}</div>
+      <div class="card" style="margin-top:12px"><div class="label">Claude Code memory</div>${g.memory.length ? g.memory.map((m) => `<div class="file" data-file="${esc(m.path)}" data-title="${esc(m.name)}">${icon("memory")}<span class="t">${esc(m.name.replace(/\.md$/, ""))}</span><span class="p">${esc(m.account)} · ${ago(m.modifiedAt)}</span></div>`).join("") : `<p class="dim small" style="margin:0">None for this folder.</p>`}</div>
+    </div>
+  </div>`;
+}
+
+const fileRow = (d) => `<div class="file" data-file="${esc(d.path)}" data-title="${esc(d.title)}">${icon("file")}<span class="t">${esc(d.title)}</span><span class="p">${esc(d.rel)}</span></div>`;
+
+function gameFiles(g) {
+  if (!g.docs.length) return `<div class="empty"><h3>No documents found</h3><p>T3 Manager reads the Markdown files in the game's folder (${esc(g.root || "unknown")}).</p></div>`;
+  const groups = [["design", "Design and plans"], ["notes", "Agent notes"], ["report", "Reports"], ["other", "Other"]];
+  return groups
+    .map(([k, label]) => {
+      const list = g.docs.filter((d) => d.kind === k).sort((a, b) => a.depth - b.depth || b.modifiedAt - a.modifiedAt);
+      return list.length ? `<h2>${label} <span class="dim" style="font-weight:400">${list.length}</span></h2><div class="card" style="padding:6px">${list.map(fileRow).join("")}</div>` : "";
+    })
+    .join("");
+}
+
+function gameAgents(g) {
+  if (!g.canAssign) return `<div class="empty"><h3>No project yet</h3><p>Agents run inside a T3 Code project. ${g.auto ? "Create a project for this game first." : "These threads aren't in a project."}</p>${g.auto ? `<button class="btn primary" data-act="create-project">Create project</button>` : ""}</div>`;
+  let html = `<div class="row" style="margin-bottom:14px"><span class="muted grow">Roles working on ${esc(g.title)}.</span><button class="btn primary" data-act="assign" data-game="${esc(g.id)}">${icon("plus")}Assign a role</button></div>`;
+  if (!g.assignments.length) html += `<div class="empty"><h3>No agents on this game</h3><p>Assign a role, such as the Advertiser or the Analyst, to run on a schedule.</p></div>`;
+  else html += `<div class="grid">${g.assignments.map(assignmentCard).join("")}</div>`;
+  const runs = g.runs.slice(0, 30);
+  if (runs.length) html += `<h2>Runs</h2>${runsTable(runs, false)}`;
+  return html;
+}
+
+// ---------------------------------------------------------------------------
+// Agents and assignments
+
+function runCard(r) {
+  return `<div class="card link" data-run="${esc(r.id)}">
+    <div class="row"><span class="status" style="color:${roleColor({ roleId: r.roleId, color: roleOf(r.roleId)?.color })}">${icon("bot")}${esc(r.roleName)}</span><span class="muted small grow">${esc(r.gameTitle)}</span>${runStatus(r)}</div>
+    <p style="margin:10px 0 0">${esc(r.report?.summary || r.error || (r.status === "running" ? "Working…" : ""))}</p>
+    ${r.report?.needsAttention ? `<div class="callout">${esc(r.report.needsAttention)}</div>` : ""}
+    <div class="meta" style="margin-top:10px"><span>${esc(fmtTime(r.startedAt))}</span>${r.report?.spend?.amount ? `<span class="status">${icon("coin")}${esc(r.report.spend.amount)} ${esc(r.report.spend.unit)}</span>` : ""}</div>
+  </div>`;
+}
+
+function assignmentCard(a) {
+  const last = a.lastRun;
+  return `<div class="card">
+    <div class="row"><span class="status" style="color:${roleColor({ roleId: a.roleId, color: a.roleColor })}">${icon("bot", "")}</span><h3 class="grow">${esc(a.roleName)}</h3><button class="switch ${a.enabled ? "on" : ""}" data-act="toggle-assignment" data-id="${esc(a.id)}" title="${a.enabled ? "On" : "Off"}"></button></div>
+    <div class="meta" style="margin-top:6px">${badge(a.gameTitle, a.gameId)}<span>${esc(a.gameTitle)}</span><span>${esc(a.scheduleText)}</span></div>
+    <p class="muted small" style="margin:10px 0 12px">${esc(a.task || "Does its job for this game.")}</p>
+    <div class="meta" style="margin-bottom:14px">
+      ${a.nextRunAt ? `<span class="status">${icon("clock")}Next ${esc(until(a.nextRunAt))}</span>` : a.schedule.type === "manual" ? `<span>By hand</span>` : `<span>Off</span>`}
+      <span class="status">${icon("coin")}${a.spendCap ? `${esc(a.spendCap.amount)} ${esc(a.spendCap.unit)} / ${esc(a.spendCap.per)}` : "No cap"}</span>
+      ${last ? `${runStatus(last)}<span>${ago(last.startedAt)} ago</span>` : ""}
+    </div>
+    ${last?.report?.summary ? `<p class="small" style="margin:0 0 14px">${esc(last.report.summary)}</p>` : ""}
+    <div class="row"><button class="btn" data-act="run-now" data-id="${esc(a.id)}">${icon("play")}Run now</button><button class="btn ghost" data-act="edit-assignment" data-id="${esc(a.id)}">Edit</button><span class="grow"></span><button class="btn danger" data-act="delete-assignment" data-id="${esc(a.id)}">Remove</button></div>
+  </div>`;
+}
+
+function runsTable(runs, showGame = true) {
+  return `<div class="card flush"><table class="list"><tr><th>When</th><th>Role</th>${showGame ? "<th>Game</th>" : ""}<th>Status</th><th>Report</th><th>Spent</th></tr>${runs
+    .map(
+      (r) => `<tr class="click" data-run="${esc(r.id)}"><td class="small muted" style="white-space:nowrap">${esc(fmtTime(r.startedAt))}</td><td style="white-space:nowrap">${esc(r.roleName)}</td>${showGame ? `<td style="white-space:nowrap">${badge(r.gameTitle, r.gameId)} ${esc(r.gameTitle)}</td>` : ""}<td>${runStatus(r)}</td><td class="small">${esc(r.report?.summary || r.error || (r.status === "running" ? "Working…" : ""))}${r.report?.needsAttention ? `<div class="callout">${esc(r.report.needsAttention)}</div>` : ""}</td><td class="small muted" style="white-space:nowrap">${r.report?.spend?.amount ? `${esc(r.report.spend.amount)} ${esc(r.report.spend.unit)}` : ""}</td></tr>`,
+    )
+    .join("")}</table></div>`;
+}
+
+function renderAgents() {
+  topbar(["Agents"], `<button class="btn" data-act="new-role">${icon("plus")}New role</button><button class="btn primary" data-act="assign">Assign a role</button>`);
+  let html = `<div class="page"><h1>Agents</h1><p class="muted" style="margin:8px 0 22px">A role is a job with its own instructions and a shelf of research it reads every run. Put a role on a game with a schedule and it runs as a T3 Code thread in that game's project.</p>`;
+  if (!state.roles.length) html += `<div class="empty"><h3>No roles</h3><p>Make one with New role.</p></div>`;
+  else
+    html += `<div class="card flush"><table class="list"><tr><th>Role</th><th>Shelf</th><th>Working on</th></tr>${state.roles
+      .map((r) => {
+        const on = state.assignments.filter((a) => a.roleId === r.id);
+        return `<tr class="click" data-href="#/role/${encodeURIComponent(r.id)}"><td><div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="status" style="color:${roleColor(r)};padding-top:2px">${icon("bot", "")}</span><div><div style="font-weight:600">${esc(r.name)}</div><div class="muted small">${esc(r.description)}</div></div></div></td><td class="muted small" style="white-space:nowrap">${r.shelfCount} file${r.shelfCount === 1 ? "" : "s"}</td><td class="small" style="white-space:nowrap">${on.map((a) => `<div class="row" style="gap:6px;margin-bottom:4px;flex-wrap:nowrap">${badge(a.gameTitle, a.gameId)}<span class="${a.enabled ? "" : "dim"}">${esc(a.gameTitle)}</span><span class="dim">${esc(a.scheduleText)}</span></div>`).join("") || `<span class="dim">Not assigned</span>`}</td></tr>`;
+      })
+      .join("")}</table></div>`;
+  if (state.assignments.length) html += `<h2>Assignments</h2><div class="grid">${state.assignments.map(assignmentCard).join("")}</div>`;
+  return html + `</div>`;
+}
+
+async function renderRole(main) {
+  let role;
+  try {
+    role = await api("GET", `/api/roles/${encodeURIComponent(route.id)}`);
+  } catch (error) {
+    topbar([`<a class="crumb" href="#/agents">Agents</a>`, "Not found"]);
+    main.innerHTML = `<div class="page"><div class="empty"><h3>Can't open this role</h3><p>${esc(error.message)}</p></div></div>`;
+    return;
+  }
+  const on = state.assignments.filter((a) => a.roleId === role.id);
+  const runs = state.runs.filter((r) => r.roleId === role.id);
+  topbar([`<a class="crumb" href="#/agents">Agents</a>`, esc(role.name)], `<span class="saved hidden" id="role-ok">Saved</span><button class="btn" data-act="assign" data-role="${esc(role.id)}">Assign to a game</button><button class="btn primary" data-act="save-role" data-id="${esc(role.id)}">Save</button>`);
+  main.innerHTML = `<div class="page">
+  <div class="row" style="align-items:flex-start"><div class="grow"><h1>${esc(role.name)}</h1><div class="muted" style="margin-top:6px">${esc(role.description)}</div><div class="path" style="margin-top:8px">${esc(role.dir)}</div></div><button class="btn danger" data-act="delete-role" data-id="${esc(role.id)}">Delete role</button></div>
+  <div class="two" style="margin-top:22px">
+    <div class="card">
+      <div class="field"><label>Name</label><input type="text" id="r-name" value="${esc(role.name)}"></div>
+      <div class="field"><label>One-line description</label><input type="text" id="r-desc" value="${esc(role.description)}"></div>
+      <div class="row" style="align-items:flex-start">
+        <div class="field grow"><label>Model</label><input type="text" id="r-model" value="${esc(role.model || "")}" placeholder="Project default"></div>
+        <div class="field grow"><label>Provider</label><input type="text" id="r-provider" value="${esc(role.provider || "")}" placeholder="With a model only"></div>
+        <div class="field" style="width:100px"><label>Color</label><input type="text" id="r-color" value="${esc(role.color || "")}" placeholder="#34d399"></div>
+      </div>
+      <div class="field" style="margin-bottom:0"><label>Instructions</label><textarea id="r-body" class="code" style="min-height:440px">${esc(role.body)}</textarea><div class="help">What this role does on every run, in order, and what it may and may not do on its own.</div></div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="row" style="margin-bottom:8px"><div class="label grow" style="margin:0">Research shelf</div><button class="btn" data-act="add-shelf" data-id="${esc(role.id)}">${icon("plus")}Add file</button></div>
+        <p class="muted small">Read by the role at the start of every run. Drop .md or .txt files onto this list.</p>
+        <div id="dropzone" style="border:1px dashed var(--input);border-radius:10px;padding:4px;min-height:60px">
+        ${role.shelf.map((f) => `<div class="file" data-shelf="${esc(f.name)}" data-role="${esc(role.id)}">${icon("file")}<span class="t">${esc(f.title)}</span><span class="p">${(f.size / 1024).toFixed(1)} KB</span></div>`).join("") || `<p class="dim small" style="padding:10px;margin:0">Empty.</p>`}
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px"><div class="label">Assigned to</div>${on.length ? on.map((a) => `<a class="file" href="#/game/${encodeURIComponent(a.gameId)}/agents">${badge(a.gameTitle, a.gameId)}<span class="t">${esc(a.gameTitle)}</span><span class="p">${esc(a.scheduleText)}${a.enabled ? (a.nextRunAt ? ` · ${until(a.nextRunAt)}` : "") : " · off"}</span></a>`).join("") : `<p class="dim small" style="margin:0">Not assigned to any game.</p>`}</div>
+    </div>
+  </div>
+  ${runs.length ? `<h2>Recent runs</h2>${runsTable(runs)}` : ""}</div>`;
+  const dz = $("#dropzone", main);
+  dz.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dz.style.borderColor = "var(--primary)";
+  });
+  dz.addEventListener("dragleave", () => (dz.style.borderColor = ""));
+  dz.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dz.style.borderColor = "";
+    for (const file of e.dataTransfer.files) {
+      if (file.size > 2_000_000) {
+        toast(`${file.name} is over 2 MB`, true);
+        continue;
+      }
+      const text = await file.text();
+      await act(() => api("PUT", `/api/roles/${encodeURIComponent(role.id)}/shelf/${encodeURIComponent(file.name)}`, { text }), `Added ${file.name}`);
+    }
+    await loadState();
+    render(true);
+  });
+}
+
+function renderSchedule() {
+  topbar(["Schedule"], `<span class="muted small">Agents ${state.agents.enabled ? "on" : "paused"}</span><button class="switch ${state.agents.enabled ? "on" : ""}" data-act="toggle-agents" title="Pause or resume every scheduled run"></button><button class="btn primary" data-act="assign">Assign a role</button>`);
+  const up = state.assignments.filter((a) => a.enabled && a.nextRunAt).sort((a, b) => a.nextRunAt - b.nextRunAt);
+  let html = `<div class="page"><h1>Schedule</h1><p class="muted" style="margin:8px 0 22px">Runs happen while T3 Manager is open. To keep them going with no window open, start it at sign-in (see Settings).</p>`;
+  html += `<h2 style="margin-top:0">Coming up</h2>`;
+  if (!up.length) html += `<div class="card"><p class="muted" style="margin:0">Nothing scheduled.${state.assignments.length ? " Every assignment is off or runs by hand." : " Assign a role to a game to schedule its runs."}</p></div>`;
+  else
+    html += `<div class="card flush"><table class="list"><tr><th>When</th><th>Role</th><th>Game</th><th>Schedule</th><th></th></tr>${up
+      .map((a) => `<tr><td style="white-space:nowrap"><div>${esc(until(a.nextRunAt))}</div><div class="muted xs">${esc(fmtTime(a.nextRunAt))}</div></td><td style="white-space:nowrap"><span class="status"><span style="color:${roleColor({ roleId: a.roleId, color: a.roleColor })};display:inline-flex">${icon("bot")}</span>${esc(a.roleName)}</span></td><td style="white-space:nowrap">${badge(a.gameTitle, a.gameId)} ${esc(a.gameTitle)}</td><td class="muted small">${esc(a.scheduleText)}${a.spendCap ? `<div>Cap ${esc(a.spendCap.amount)} ${esc(a.spendCap.unit)} per ${esc(a.spendCap.per)}</div>` : ""}</td><td style="text-align:right"><button class="btn" data-act="run-now" data-id="${esc(a.id)}">${icon("play")}Run now</button></td></tr>`)
+      .join("")}</table></div>`;
+  const off = state.assignments.filter((a) => !a.enabled || !a.nextRunAt);
+  if (off.length) html += `<h2>Off or by hand</h2><div class="grid">${off.map(assignmentCard).join("")}</div>`;
+  html += `<h2>Recent runs</h2>`;
+  html += state.runs.length ? runsTable(state.runs) : `<div class="card"><p class="muted" style="margin:0">No runs yet.</p></div>`;
+  return html + `</div>`;
+}
+
+async function renderSettings(main) {
+  let s;
+  try {
+    s = await api("GET", "/api/settings");
+  } catch (error) {
+    main.innerHTML = `<div class="page"><div class="empty"><h3>Can't load settings</h3><p>${esc(error.message)}</p></div></div>`;
+    return;
+  }
+  const c = s.config;
+  const isWin = state.app.platform === "win32";
+  topbar(["Settings"], `<button class="btn primary" data-act="save-settings">Save</button>`);
+  main.innerHTML = `<div class="page"><h1 style="margin-bottom:22px">Settings</h1>
+  <div class="two">
+    <div>
+      <div class="card">
+        <div class="label">T3 Code</div>
+        <p>${state.app.demo ? "Demo mode: no T3 Code connection." : state.connection.connected ? `Connected to <span class="mono">${esc(state.connection.origin)}</span>.` : `Not connected. ${esc(state.connection.error || "")}`}</p>
+        <div class="field"><label>Server address</label><input type="text" id="s-url" value="${esc(c.t3.url || "")}" placeholder="Found automatically"><div class="help">Leave empty to read it from T3 Code's home folder. Set it if T3 Code runs inside WSL or on another port.</div></div>
+        <div class="field"><label>t3 CLI</label><input type="text" id="s-cli" value="${esc(c.t3.cli || "")}" placeholder="Found automatically"><div class="help">Starts agent runs and adds new games as projects. Usually ~/.t3/bin/t3.</div></div>
+        <div class="field" style="margin-bottom:0"><label>Folder for new games</label><input type="text" id="s-newfolder" value="${esc(c.newGameFolder || "")}" placeholder="Your home folder"><div class="help">New game makes each game's folder here.</div></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="row" style="margin-bottom:8px"><div class="label grow" style="margin:0">Summaries</div><button class="switch ${c.summaries.enabled ? "on" : ""}" id="s-sum-on"></button></div>
+        <p class="muted small">The history and progress pages come from a coding agent CLI that's already signed in on this computer. Each thread is summarized once.</p>
+        <div class="field"><label>Engine</label><select id="s-engine">${["claude", "codex", "command"].map((e) => `<option ${c.summaries.engine === e ? "selected" : ""} value="${e}">${{ claude: "Claude Code (claude -p)", codex: "Codex (codex exec)", command: "Custom command" }[e]}</option>`).join("")}</select></div>
+        <div class="row" style="align-items:flex-start"><div class="field grow"><label>Thread model</label><input type="text" id="s-tmodel" value="${esc(c.summaries.threadModel || "")}"></div><div class="field grow"><label>Game model</label><input type="text" id="s-gmodel" value="${esc(c.summaries.gameModel || "")}"></div><div class="field" style="width:100px"><label>At once</label><input type="number" min="1" max="6" id="s-conc" value="${esc(c.summaries.concurrency)}"></div></div>
+        <div class="field"><label>Custom command</label><input type="text" id="s-cmd" value="${esc(c.summaries.command || "")}" placeholder="Reads the prompt on stdin, prints the reply"></div>
+        <div class="field" style="margin-bottom:0"><label>Extra environment (JSON)</label><input type="text" id="s-env" class="mono" value="${esc(JSON.stringify(c.summaries.env || {}))}"><div class="help">Such as {"CLAUDE_CONFIG_DIR": "${isWin ? "C:\\\\Users\\\\you\\\\.claude-acct2" : "/Users/you/.claude-work"}"} to summarize with another Claude account.</div></div>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="label">Agents</div>
+        <div class="row" style="align-items:flex-start"><div class="field grow"><label>Runs at once</label><input type="number" min="1" max="10" id="s-maxruns" value="${esc(c.agents.maxConcurrentRuns)}"></div><div class="field grow"><label>Catch-up window (h)</label><input type="number" min="0" max="72" id="s-grace" value="${esc(c.agents.missedRunGraceHours)}"></div><div class="field grow"><label>Time limit (h)</label><input type="number" min="1" max="48" id="s-timeout" value="${esc(c.agents.runTimeoutHours)}"></div></div>
+        <p class="muted small" style="margin:0">A run missed while T3 Manager was closed still starts if it falls inside the catch-up window. Agents run with the project's own permissions in T3 Code, so a project set to ask before acting stops and waits for you.</p>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="label">Start at sign-in</div>
+        <p class="small">Keeps T3 Manager and its schedule running in the background with no window. Run this once in the T3 Manager folder:</p>
+        <pre class="mono xs" style="background:#0a0a0a;border:1px solid var(--border);padding:8px 10px;border-radius:8px;white-space:pre-wrap;margin:0">node server.mjs --install-startup</pre>
+        <p class="muted small" style="margin:8px 0 0">Undo it with <span class="mono">--remove-startup</span>.</p>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="label">Claude Code memory folders</div>
+        ${s.memoryDirs.length ? s.memoryDirs.map((d) => `<div class="path" style="padding:2px 0">${esc(d)}</div>`).join("") : `<p class="muted small">None found.</p>`}
+        <div class="field" style="margin:12px 0 0"><label>More folders, one per line</label><textarea id="s-claudedirs" style="min-height:60px" class="mono">${esc((c.claudeConfigDirs || []).join("\n"))}</textarea></div>
+      </div>
+      <div class="card" style="margin-top:12px">
+        <div class="label">Data folder</div>
+        <div class="path">${esc(s.home)}</div>
+        <p class="muted small" style="margin:8px 0 0">Roles, assignments, run reports, notes and summaries live here.</p>
+      </div>
+    </div>
+  </div></div>`;
+  $("#s-sum-on", main).onclick = (e) => e.currentTarget.classList.toggle("on");
+}
+
+// ---------------------------------------------------------------------------
+// Assignment form
+
+function assignmentForm({ assignment = null, gameId = null, roleId = null } = {}) {
+  if (!state.roles.length) return toast("Make a role first.", true);
+  if (!state.games.length) return toast("T3 Code has no projects yet.", true);
+  const a = assignment ?? { roleId: roleId ?? state.roles[0]?.id, gameId: gameId ?? (route.page === "game" && state.games.find((g) => g.id === route.id)?.canAssign ? route.id : state.games.find((g) => g.canAssign && g.kind === "game" && !g.hidden)?.id), task: "", schedule: { type: "daily", time: "09:00", days: [0, 1, 2, 3, 4, 5, 6] }, spendCap: null, enabled: true, model: "", provider: "" };
+  let sched = JSON.parse(JSON.stringify(a.schedule));
+  if (sched.type === "daily" && !sched.days) sched.days = [0, 1, 2, 3, 4, 5, 6];
+  const games = state.games.filter((g) => g.canAssign && (!g.hidden || g.id === a.gameId)).sort((x, y) => (x.kind === y.kind ? x.title.localeCompare(y.title) : x.kind === "game" ? -1 : 1));
+  const m = openModal(`<div class="mhead"><h3 class="grow">${assignment ? "Edit assignment" : "Assign a role"}</h3><button class="btn ghost" data-close>Cancel</button></div>
+    <div class="row" style="align-items:flex-start">
+      <div class="field grow"><label>Role</label><select id="f-role">${state.roles.map((r) => `<option value="${esc(r.id)}" ${r.id === a.roleId ? "selected" : ""}>${esc(r.name)}</option>`).join("")}</select></div>
+      <div class="field grow"><label>Game</label><select id="f-game">${games.map((g) => `<option value="${esc(g.id)}" ${g.id === a.gameId ? "selected" : ""}>${esc(g.title)}</option>`).join("")}</select></div>
+    </div>
+    <div class="field"><label>What to do on this game</label><textarea id="f-task" placeholder="Such as: run the Plays campaign, keep 3 to 5 thumbnails on, report cost per play.">${esc(a.task)}</textarea><div class="help">Added to the role's own instructions on every run.</div></div>
+    <div class="field"><label>Schedule</label>
+      <div class="seg" id="f-stype">${["daily", "every", "manual"].map((t) => `<button data-t="${t}" class="${sched.type === t ? "on" : ""}">${{ daily: "At a time", every: "Every few hours", manual: "By hand" }[t]}</button>`).join("")}</div>
+      <div id="f-sched" style="margin-top:10px"></div>
+    </div>
+    <div class="field"><label>Spending cap</label>
+      <div class="row"><input type="number" id="f-cap" min="0" step="any" style="width:110px" placeholder="None" value="${a.spendCap ? esc(a.spendCap.amount) : ""}"><input type="text" id="f-unit" style="width:150px" value="${esc(a.spendCap?.unit || "ad credits")}"><span class="muted">per</span><select id="f-per" style="width:auto">${["day", "week", "run"].map((p) => `<option ${a.spendCap?.per === p ? "selected" : ""}>${p}</option>`).join("")}</select></div>
+      <div class="help">Leave empty for no cap. The agent is told the cap and what earlier runs reported spending, and runs are skipped once the cap is reached.</div>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <div class="field grow"><label>Model</label><input type="text" id="f-model" value="${esc(a.model || "")}" placeholder="The role's model, else the project's default"></div>
+      <div class="field grow"><label>Provider</label><input type="text" id="f-provider" value="${esc(a.provider || "")}" placeholder="With a model only"></div>
+    </div>
+    <div class="row"><button class="switch ${a.enabled ? "on" : ""}" id="f-on"></button><span id="f-on-l" class="muted small">${a.enabled ? "On" : "Off"}</span><span class="grow"></span><button class="btn primary" id="f-save">${assignment ? "Save" : "Assign"}</button></div>`);
+  m.querySelector("[data-close]").onclick = closeModal;
+  const on = m.querySelector("#f-on");
+  on.onclick = () => {
+    on.classList.toggle("on");
+    m.querySelector("#f-on-l").textContent = on.classList.contains("on") ? "On" : "Off";
+  };
+  const drawSched = () => {
+    const el = m.querySelector("#f-sched");
+    if (sched.type === "daily") {
+      sched.time ??= "09:00";
+      sched.days ??= [0, 1, 2, 3, 4, 5, 6];
+      el.innerHTML = `<div class="row"><input type="time" id="f-time" value="${esc(sched.time)}" style="width:130px"><div class="seg days">${["S", "M", "T", "W", "T", "F", "S"].map((d, i) => `<button data-d="${i}" class="${sched.days.includes(i) ? "on" : ""}">${d}</button>`).join("")}</div></div>`;
+      el.querySelector("#f-time").onchange = (e) => (sched.time = e.target.value);
+      for (const b of el.querySelectorAll("[data-d]"))
+        b.onclick = () => {
+          const d = Number(b.dataset.d);
+          sched.days = sched.days.includes(d) ? sched.days.filter((x) => x !== d) : [...sched.days, d].sort();
+          b.classList.toggle("on");
+        };
+    } else if (sched.type === "every") {
+      sched.hours ??= 6;
+      el.innerHTML = `<div class="row"><span class="muted">Every</span><input type="number" id="f-hours" min="1" max="168" value="${esc(sched.hours)}" style="width:90px"><span class="muted">hours</span></div>`;
+      el.querySelector("#f-hours").onchange = (e) => (sched.hours = Number(e.target.value));
+    } else el.innerHTML = `<div class="muted small">Runs only when you press Run now.</div>`;
+  };
+  for (const b of m.querySelectorAll("#f-stype button"))
+    b.onclick = () => {
+      sched = { type: b.dataset.t };
+      for (const x of m.querySelectorAll("#f-stype button")) x.classList.toggle("on", x === b);
+      drawSched();
+    };
+  drawSched();
+  m.querySelector("#f-save").onclick = async () => {
+    if (sched.type === "daily" && !sched.days.length) return toast("Pick at least one day.", true);
+    const cap = m.querySelector("#f-cap").value;
+    const body = {
+      roleId: m.querySelector("#f-role").value,
+      gameId: m.querySelector("#f-game").value,
+      task: m.querySelector("#f-task").value,
+      schedule: sched,
+      spendCap: cap === "" ? null : { amount: Number(cap), unit: m.querySelector("#f-unit").value, per: m.querySelector("#f-per").value },
+      enabled: on.classList.contains("on"),
+      model: m.querySelector("#f-model").value.trim(),
+      provider: m.querySelector("#f-provider").value.trim(),
+    };
+    const saved = await act(() => (assignment ? api("PUT", `/api/assignments/${encodeURIComponent(assignment.id)}`, body) : api("POST", "/api/assignments", body)), assignment ? "Saved" : "Assigned");
+    if (saved) {
+      closeModal();
+      gameCache = null;
+      await loadState();
+      render(true);
+    }
+  };
+}
+
+function newGameForm({ name = "", fromAuto = false } = {}) {
+  const m = openModal(`<div class="mhead"><h3 class="grow">${fromAuto ? "Create a project" : "New game"}</h3><button class="btn ghost" data-close>Cancel</button></div>
+    <p class="muted small">${fromAuto ? "Makes the game's folder and adds it to T3 Code as a project. Its threads move over once the project exists, and agents can be assigned to it." : "Makes a folder for the game and adds it to T3 Code as a project. It shows up here a few seconds later."}</p>
+    <div class="field"><label>Name</label><input type="text" id="ng-name" value="${esc(name)}" placeholder="Pizza Panic"></div>
+    <div class="field"><label>Folder</label><input type="text" id="ng-folder" placeholder="A new folder named after the game"><div class="help">Leave empty to use the folder for new games in Settings. An existing folder works too.</div></div>
+    <div class="row"><span class="grow"></span><button class="btn primary" id="ng-save">${fromAuto ? "Create project" : "Create game"}</button></div>`);
+  m.querySelector("[data-close]").onclick = closeModal;
+  m.querySelector("#ng-name").focus();
+  m.querySelector("#ng-save").onclick = async () => {
+    const body = { name: m.querySelector("#ng-name").value.trim(), folder: m.querySelector("#ng-folder").value.trim() };
+    if (!body.name) return toast("Name the game.", true);
+    const btn = m.querySelector("#ng-save");
+    btn.disabled = true;
+    const r = await act(() => api("POST", "/api/games", body));
+    btn.disabled = false;
+    if (!r) return;
+    closeModal();
+    toast(r.existed ? "That folder is already a project in T3 Code." : `Added to T3 Code: ${r.folder}`);
+    await loadState();
+    render(true);
+  };
+}
+
+async function openRun(id) {
+  let r;
+  try {
+    r = await api("GET", `/api/runs/${encodeURIComponent(id)}`);
+  } catch (error) {
+    return toast(error.message, true);
+  }
+  const rep = r.report;
+  const m = openModal(`<div class="mhead"><h3 class="grow">${esc(r.roleName)} · ${esc(r.gameTitle)}</h3>${runStatus(r)}<button class="btn ghost" data-close>Close</button></div>
+    <div class="meta" style="margin-bottom:16px"><span>${esc(fmtTime(r.startedAt))}</span>${r.finishedAt ? `<span>Took ${Math.max(1, Math.round((r.finishedAt - r.startedAt) / 60000))} min</span>` : ""}<span>${r.trigger === "manual" ? "Started by hand" : "Scheduled"}</span></div>
+    ${rep ? `<p class="lead">${esc(rep.summary)}</p>` : ""}
+    ${rep?.needsAttention ? `<div class="callout"><b>Needs you:</b> ${esc(rep.needsAttention)}</div>` : ""}
+    ${r.error ? `<div class="callout bad">${esc(r.error)}</div>` : ""}
+    ${rep?.actions?.length ? `<h2>What it changed</h2><ul class="lines">${rep.actions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    ${rep?.spend?.amount ? `<h2>Spent</h2><div class="stat">${esc(rep.spend.amount)}<small>${esc(rep.spend.unit)}</small></div>` : ""}
+    ${rep?.nextSteps?.length ? `<h2>Next</h2><ul class="lines">${rep.nextSteps.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : ""}
+    ${r.title ? `<h2>In T3 Code</h2><p class="small">Thread <span class="mono">${esc(r.title)}</span> in the ${esc(r.gameTitle)} project.</p>` : ""}
+    ${r.message ? `<h2>Instructions it got</h2><details><summary>Show the full message</summary><pre class="mono xs" style="white-space:pre-wrap;background:#0a0a0a;border:1px solid var(--border);padding:10px;border-radius:10px;max-height:420px;overflow:auto">${esc(r.message)}</pre></details>` : ""}`);
+  m.querySelector("[data-close]").onclick = closeModal;
+}
+
+async function openShelf(roleId, name) {
+  const isNew = name == null;
+  let text = "";
+  if (!isNew) {
+    try {
+      text = (await api("GET", `/api/roles/${encodeURIComponent(roleId)}/shelf/${encodeURIComponent(name)}`)).text;
+    } catch (error) {
+      return toast(error.message, true);
+    }
+  }
+  const m = openModal(`<div class="mhead"><h3 class="grow">${isNew ? "New shelf file" : esc(name)}</h3>${isNew ? "" : `<button class="btn ghost" data-mode>Edit</button><button class="btn danger" data-del>Delete</button>`}<button class="btn ghost" data-close>Close</button></div>
+    ${isNew ? `<div class="field"><label>File name</label><input type="text" id="sh-name" placeholder="ads-playbook.md"></div>` : ""}
+    <div class="md ${isNew ? "hidden" : ""}" id="sh-view">${md(text)}</div>
+    <div class="${isNew ? "" : "hidden"}" id="sh-edit"><textarea class="code" id="sh-text" style="min-height:420px">${esc(text)}</textarea><div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn primary" id="sh-save">Save</button></div></div>`, { wide: true });
+  m.querySelector("[data-close]").onclick = closeModal;
+  m.querySelector("[data-mode]")?.addEventListener("click", () => {
+    m.querySelector("#sh-view").classList.add("hidden");
+    m.querySelector("#sh-edit").classList.remove("hidden");
+  });
+  m.querySelector("[data-del]")?.addEventListener("click", async () => {
+    if (!confirm(`Delete ${name} from the shelf?`)) return;
+    await act(() => api("DELETE", `/api/roles/${encodeURIComponent(roleId)}/shelf/${encodeURIComponent(name)}`), "Deleted");
+    closeModal();
+    await loadState();
+    render(true);
+  });
+  m.querySelector("#sh-save").onclick = async () => {
+    const fileName = isNew ? m.querySelector("#sh-name").value.trim() : name;
+    if (!fileName) return toast("Name the file.", true);
+    const ok = await act(() => api("PUT", `/api/roles/${encodeURIComponent(roleId)}/shelf/${encodeURIComponent(fileName)}`, { text: m.querySelector("#sh-text").value }), "Saved");
+    if (ok) {
+      closeModal();
+      await loadState();
+      render(true);
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Wiring
+
+function wire(root) {
+  const scopes = [root, $("#topbar")];
+  const all = (sel) => scopes.flatMap((el) => [...el.querySelectorAll(sel)]);
+  for (const el of all("[data-href]"))
+    el.onclick = (e) => {
+      if (e.target.closest("button, a, input, select, textarea")) return;
+      location.hash = el.dataset.href;
+    };
+  for (const el of all("[data-tab]"))
+    el.onclick = () => {
+      gameTab = el.dataset.tab;
+      history.replaceState(null, "", `#/game/${encodeURIComponent(route.id)}/${gameTab}`);
+      render(true);
+    };
+  for (const el of all("[data-tab-reset]"))
+    el.onclick = (e) => {
+      e.preventDefault();
+      gameTab = "overview";
+      history.replaceState(null, "", `#/game/${encodeURIComponent(route.id)}`);
+      render(true);
+    };
+  for (const el of all("[data-toggle]"))
+    el.onclick = () => {
+      el.classList.toggle("open");
+      el.querySelector(".more")?.classList.toggle("hidden");
+    };
+  for (const el of all("[data-file]")) el.onclick = () => viewFile(el.dataset.file, el.dataset.title);
+  for (const el of all("[data-run]"))
+    el.onclick = (e) => {
+      e.stopPropagation();
+      openRun(el.dataset.run);
+    };
+  for (const el of all("[data-shelf]")) el.onclick = () => openShelf(el.dataset.role, el.dataset.shelf);
+  for (const el of all("[data-act]")) el.onclick = (e) => onAct(el, e);
+}
+
+async function onAct(el, e) {
+  e.stopPropagation();
+  const a = el.dataset.act;
+  const id = el.dataset.id;
+  const refreshAll = async () => {
+    gameCache = null;
+    await loadState();
+    render(true);
+  };
+  if (a === "refresh") {
+    await act(() => api("POST", `/api/games/${encodeURIComponent(route.id)}/refresh`), "Summarizing. This takes a minute or two.");
+    return loadState();
+  }
+  if (a === "hide") {
+    await act(() => api("PUT", `/api/games/${encodeURIComponent(route.id)}`, { hidden: !gameCache.hidden }), gameCache.hidden ? "Unhidden" : "Hidden");
+    return refreshAll();
+  }
+  if (a === "rename") {
+    const name = prompt("Name for this game (leave empty to use the T3 Code project name):", gameCache.title);
+    if (name === null) return;
+    await act(() => api("PUT", `/api/games/${encodeURIComponent(route.id)}`, { name: name.trim() }), "Renamed");
+    return refreshAll();
+  }
+  if (a === "save-notes") {
+    const ok = await act(() => api("PUT", `/api/games/${encodeURIComponent(route.id)}/notes`, { text: $("#notes").value }));
+    if (ok) {
+      gameCache.notes = $("#notes").value;
+      $("#notes-ok").classList.remove("hidden");
+      setTimeout(() => $("#notes-ok")?.classList.add("hidden"), 2000);
+    }
+    return;
+  }
+  if (a === "new-game") return newGameForm();
+  if (a === "create-project") return newGameForm({ name: gameCache.title, fromAuto: true });
+  if (a === "set-kind") {
+    await act(() => api("PUT", `/api/games/${encodeURIComponent(route.id)}`, { kind: el.dataset.kind }), el.dataset.kind === "game" ? "Marked as a game" : "Marked as not a game");
+    if (gameCache?.auto && el.dataset.kind === "other") {
+      await loadState();
+      location.hash = "#/";
+      return;
+    }
+    return refreshAll();
+  }
+  if (a === "assign") return assignmentForm({ gameId: el.dataset.game, roleId: el.dataset.role });
+  if (a === "edit-assignment") return assignmentForm({ assignment: state.assignments.find((x) => x.id === id) });
+  if (a === "toggle-assignment") {
+    const cur = state.assignments.find((x) => x.id === id);
+    await act(() => api("PUT", `/api/assignments/${encodeURIComponent(id)}`, { enabled: !cur.enabled }), cur.enabled ? "Turned off" : "Turned on");
+    return refreshAll();
+  }
+  if (a === "delete-assignment") {
+    if (!confirm("Remove this assignment? Its past runs stay in the history.")) return;
+    await act(() => api("DELETE", `/api/assignments/${encodeURIComponent(id)}`), "Removed");
+    return refreshAll();
+  }
+  if (a === "run-now") {
+    el.disabled = true;
+    const run = await act(() => api("POST", `/api/assignments/${encodeURIComponent(id)}/run`));
+    if (run) toast(run.status === "skipped" ? `Skipped: ${run.error}` : "Started. It shows up in T3 Code as a new thread.", run.status === "skipped");
+    return refreshAll();
+  }
+  if (a === "toggle-agents") {
+    await act(() => api("PUT", "/api/settings", { agents: { enabled: !state.agents.enabled } }), state.agents.enabled ? "Agents paused" : "Agents resumed");
+    return refreshAll();
+  }
+  if (a === "new-role") {
+    const name = prompt("Name for the new role (such as Community Manager):");
+    if (!name) return;
+    const role = await act(() => api("POST", "/api/roles", { name, description: "", body: "Describe this role's job: what it checks, what it may change on its own, and what it reports." }));
+    if (role) {
+      await loadState();
+      location.hash = `#/role/${encodeURIComponent(role.id)}`;
+    }
+    return;
+  }
+  if (a === "save-role") {
+    const body = { name: $("#r-name").value.trim(), description: $("#r-desc").value.trim(), model: $("#r-model").value.trim(), provider: $("#r-provider").value.trim(), color: $("#r-color").value.trim(), body: $("#r-body").value };
+    const ok = await act(() => api("PUT", `/api/roles/${encodeURIComponent(id)}`, body));
+    if (ok) {
+      document.activeElement?.blur();
+      await loadState();
+      await render(true);
+      $("#role-ok")?.classList.remove("hidden");
+      setTimeout(() => $("#role-ok")?.classList.add("hidden"), 2000);
+    }
+    return;
+  }
+  if (a === "delete-role") {
+    if (!confirm("Delete this role and its shelf? This can't be undone.")) return;
+    const ok = await act(() => api("DELETE", `/api/roles/${encodeURIComponent(id)}`), "Deleted");
+    if (ok) {
+      await loadState();
+      location.hash = "#/agents";
+    }
+    return;
+  }
+  if (a === "add-shelf") return openShelf(id, null);
+  if (a === "save-settings") {
+    let env = {};
+    try {
+      env = JSON.parse($("#s-env").value || "{}");
+    } catch {
+      return toast("Extra environment isn't valid JSON.", true);
+    }
+    const body = {
+      t3: { url: $("#s-url").value.trim() || null, cli: $("#s-cli").value.trim() || null },
+      summaries: {
+        enabled: $("#s-sum-on").classList.contains("on"),
+        engine: $("#s-engine").value,
+        threadModel: $("#s-tmodel").value.trim(),
+        gameModel: $("#s-gmodel").value.trim(),
+        concurrency: Number($("#s-conc").value) || 1,
+        command: $("#s-cmd").value.trim() || null,
+        env,
+      },
+      agents: { maxConcurrentRuns: Number($("#s-maxruns").value) || 1, missedRunGraceHours: Number($("#s-grace").value) || 0, runTimeoutHours: Number($("#s-timeout").value) || 6 },
+      claudeConfigDirs: $("#s-claudedirs").value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+      newGameFolder: $("#s-newfolder").value.trim() || null,
+    };
+    const ok = await act(() => api("PUT", "/api/settings", body), "Settings saved");
+    if (ok) {
+      document.activeElement?.blur();
+      await refreshAll();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+
+route = parseRoute();
+if (route.page === "game") gameTab = route.tab || "overview";
+(async function start() {
+  await loadState();
+  await render(true);
+  let n = 0;
+  setInterval(async () => {
+    await loadState();
+    n++;
+    // Game pages reload their detail every 15 seconds; the rest re-render from /api/state.
+    if (route.page === "game" && n % 3 !== 0) return;
+    if (route.page === "settings" || route.page === "role") return;
+    render(route.page === "game" && !busy());
+  }, 5000);
+})();
+</script>
+</body>
+</html>

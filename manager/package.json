@@ -1,0 +1,14 @@
+{
+  "name": "t3-manager",
+  "version": "0.1.0",
+  "description": "A studio view over T3 Code: per-project progress, plain-English history, memory, and scheduled agent roles.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.mjs --open",
+    "demo": "node server.mjs --demo --open",
+    "check": "node server.mjs --check"
+  }
+}
