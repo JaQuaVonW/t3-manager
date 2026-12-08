@@ -169,10 +169,12 @@ export function buildGames(sources, saved, { hasData = () => false } = {}) {
     taken.add(id);
     const settings = saved[id] ?? {};
     const threads = members.flatMap((m) => m.threads).sort((a, b) => b.updatedAt - a.updatedAt);
+    // Projects merged by name show the plainest title among them.
+    const shown = members.map((m) => m.project.title).find((t) => t && !hasTags(t)) ?? primary.project.title;
     games.push({
       id,
       t3Title: primary.project.title,
-      title: settings.name || primary.project.title,
+      title: settings.name || shown,
       root: primary.project.root,
       localRoot: localMember?.project.root ?? null,
       projectId: localMember?.project.id ?? null,
@@ -215,7 +217,15 @@ export function buildGames(sources, saved, { hasData = () => false } = {}) {
 export const LOOSE_ID = "__outside-projects";
 
 // Names compare without case, spaces or punctuation: "Highway of the Dead" matches "highway-of-the-dead".
-export const normalName = (name) => String(name || "").toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]/g, "");
+// The name a game is matched by: lowercase letters and digits only, without a leading "the" and
+// without store tags in brackets or parentheses ("Make a Story! [Puzzle]" is "makeastory").
+const squash = (name) => name.toLowerCase().replace(/^the\s+/, "").replace(/[^a-z0-9]/g, "");
+export const normalName = (name) => {
+  const text = String(name || "");
+  const bare = squash(text.replace(/\[[^\]]*\]|\([^)]*\)/g, " ").trim());
+  return bare.length >= 2 ? bare : squash(text);
+};
+const hasTags = (name) => /\[[^\]]*\]|\([^)]*\)/.test(String(name || ""));
 
 // Decides which projects are games and files threads under the game they worked on.
 //
@@ -247,7 +257,9 @@ export function organizeGames(projectGames, { saved, threadDigest, gameDigest })
         continue;
       }
       if (!autos.has(key)) autos.set(key, { name: String(named).trim(), threads: [] });
-      autos.get(key).threads.push(copy);
+      const auto = autos.get(key);
+      if (hasTags(auto.name) && !hasTags(named)) auto.name = String(named).trim();
+      auto.threads.push(copy);
     }
   }
   for (const [key, a] of autos) {

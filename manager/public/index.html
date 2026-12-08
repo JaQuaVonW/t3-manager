@@ -759,6 +759,18 @@ function progressBar(p) {
   return `<div class="barlabel"><span>${p.done} of ${p.total} done${p.doing ? `, ${p.doing} in progress` : ""}</span><span>${p.pct}%</span></div><div class="bar"><i class="part" style="width:${p.pct}%"></i><i style="width:${donePct}%"></i></div>`;
 }
 
+// What a game without a summary is waiting on.
+function summaryLine(g) {
+  if (!g.threadCount) return "No agent work yet.";
+  const st = g.sheetStatus;
+  if (st?.state === "writing") return "Writing the summary.";
+  if (st?.state === "queued") return st.ahead ? `Summary queued, ${st.ahead} ahead of it.` : "Summary is next.";
+  if (st?.state === "failed") return `Couldn't write the summary: ${st.error}. Trying again in a few minutes.`;
+  if (st?.state === "elsewhere") return `The summary is written on ${st.computer || "another computer"}.`;
+  if (g.summarized >= g.threadCount) return "Summary queued.";
+  return `Summarizing: ${g.summarized} of ${plural(g.threadCount, "thread")} done.`;
+}
+
 function renderStudio() {
   const games = state.games.filter((g) => g.kind === "game" && (showHidden || !g.hidden));
   const others = state.games.filter((g) => g.kind !== "game" && (showHidden || !g.hidden));
@@ -771,7 +783,7 @@ function renderStudio() {
     html += `<div class="card link gamecard" data-href="#/game/${encodeURIComponent(g.id)}">
       <div class="top">${badge(g.title, g.id)}<span>${g.auto ? "found in threads" : esc(g.stage || "game")}</span>${gameStatus(g)}</div>
       <h3>${esc(g.title)}</h3>
-      <div class="pitch">${esc(g.pitch || (g.threadCount ? `Summarizing: ${g.summarized} of ${plural(g.threadCount, "thread")} done.` : "No agent work yet."))}</div>
+      <div class="pitch">${esc(g.pitch || summaryLine(g))}</div>
       ${progressBar(g.progress)}
       <div class="meta foot"><span class="status">${icon("threads")}${g.threadCount}</span>${g.assignmentCount ? `<span class="status">${icon("bot")}${g.assignmentCount}${g.nextRunAt ? ` · next ${until(g.nextRunAt)}` : ""}</span>` : ""}${g.places?.some((p) => !p.local) ? onComputer(placeNames(g)) : ""}${g.hidden ? "<span>hidden</span>" : ""}</div>
     </div>`;
@@ -856,7 +868,7 @@ function gameOverview(g) {
   const latest = g.runs.filter((r) => r.report || ["running", "failed", "needs-you"].includes(r.status)).slice(0, 3);
   const needs = g.threads.filter((t) => t.status === "needs-you");
   let html = "";
-  if (!s) html += `<div class="card" style="margin-bottom:12px"><p class="muted" style="margin:0">${g.threads.length ? `Reading this game's threads and documents (${g.summarized} of ${g.threadCount} threads done). The summary shows up here when it's ready.` : "No threads yet. When agents work on this project, their work is summarized here."}</p></div>`;
+  if (!s) html += `<div class="card" style="margin-bottom:12px"><p class="muted" style="margin:0">${g.threads.length ? `${esc(summaryLine(g))} ${g.sheetStatus?.state === "failed" ? "" : "The summary shows up here when it's ready."}` : "No threads yet. When agents work on this project, their work is summarized here."}</p></div>`;
   html += `<div class="two">
     <div class="card">
       <div class="label">What it is</div>

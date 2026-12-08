@@ -1,6 +1,6 @@
 {
   "name": "t3-manager",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A studio view over T3 Code: per-project progress, plain-English history, memory, and scheduled agent roles.",
   "type": "module",
   "private": true,

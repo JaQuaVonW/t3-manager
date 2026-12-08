@@ -5,6 +5,7 @@
 
 import fs from "node:fs";
 import { readJson, writeJson, hash, log } from "./util.mjs";
+import { normalName } from "./games.mjs";
 
 const THREAD_SCHEMA = `{"headline": "under 14 words", "details": ["up to 4 short items"], "decisions": ["choices the owner made or approved"], "open": ["unfinished work or problems left"], "kind": "build|fix|art|audio|design|research|marketing|analytics|release|tooling|other", "game": "the one game this thread worked on, or empty"}`;
 
@@ -36,24 +37,57 @@ function compactTranscript(transcript) {
   return text;
 }
 
+// Whether the transcript has a message newer than `at`. Without timestamps it counts as newer.
+function newerThan(transcript, at) {
+  let any = false;
+  for (const projected of transcript.items ?? []) {
+    const item = projected.item ?? projected;
+    if (item.type !== "user_message" && item.type !== "assistant_message") continue;
+    const when = Date.parse(item.createdAt ?? item.updatedAt ?? projected.createdAt ?? "");
+    if (Number.isNaN(when)) return true;
+    any = true;
+    if (when > at) return true;
+  }
+  return !any;
+}
+
 export function createDigest({ store, t3, llm, getGames, scanGame }) {
   const threadFile = (id) => store.path("cache", "threads", `${id}.json`);
   const gameFile = (id) => store.path("cache", "games", `${id}.json`);
   const state = { queue: [], running: 0, errors: 0, lastError: null, done: 0, paused: false };
   const inQueue = new Set();
-  const pendingByGame = new Map(); // gameId -> thread summaries queued or running
+  const runningKeys = new Set();
   const sheetWanted = new Map(); // gameId -> reportsFor, for a sheet that waits on its threads
+  const sheetFailed = new Map(); // gameId -> { error, at, attempts }
 
   const threadDigest = (id) => readJson(threadFile(id), null);
   const knownGames = () => [...new Set(getGames().filter((g) => g.kind === "game").map((g) => g.title))].slice(0, 200);
   const gameDigest = (id) => readJson(gameFile(id), null);
 
-  function enqueue(job) {
+  // The queue runs in three tiers: game sheets first (they're what the Studio shows), then the
+  // threads of games still waiting for a sheet, then every other thread. `front` puts a job at the
+  // head of its tier.
+  function enqueue(job, front = false) {
     if (inQueue.has(job.key)) return;
     inQueue.add(job.key);
-    if (job.priority) state.queue.unshift(job);
-    else state.queue.push(job);
+    insert(job, front);
     pump();
+  }
+
+  function insert(job, front) {
+    const q = state.queue;
+    let i = front ? q.findIndex((j) => j.tier >= job.tier) : q.findIndex((j) => j.tier > job.tier);
+    if (i < 0) i = q.length;
+    q.splice(i, 0, job);
+  }
+
+  // Moves a queued thread up to the waiting-for-a-sheet tier.
+  function raise(key, tier) {
+    const i = state.queue.findIndex((j) => j.key === key);
+    if (i < 0 || state.queue[i].tier <= tier) return;
+    const [job] = state.queue.splice(i, 1);
+    job.tier = tier;
+    insert(job, false);
   }
 
   function pump() {
@@ -62,64 +96,101 @@ export function createDigest({ store, t3, llm, getGames, scanGame }) {
     while (state.running < Math.max(1, s.concurrency || 1) && state.queue.length) {
       const job = state.queue.shift();
       state.running++;
+      runningKeys.add(job.key);
       job
         .run()
         .catch((error) => {
           state.errors++;
           state.lastError = error.message;
+          job.failed?.(error);
           log(`Summary failed (${job.key}): ${error.message}`);
         })
         .finally(() => {
           inQueue.delete(job.key);
+          runningKeys.delete(job.key);
           state.running--;
           state.done++;
+          job.after?.();
           pump();
         });
     }
   }
 
-  function queueThread(game, thread, priority = false) {
+  const threadPending = (game) => game.threads.some((t) => inQueue.has(`thread:${t.id}`));
+
+  function queueThread(game, thread, { front = false, forSheet = false } = {}) {
     const key = `thread:${thread.id}`;
-    if (inQueue.has(key)) return;
-    pendingByGame.set(game.id, (pendingByGame.get(game.id) ?? 0) + 1);
-    enqueue({
-      key,
-      priority,
-      run: () =>
-        summarizeThread(game, thread).finally(() => {
-          const left = (pendingByGame.get(game.id) ?? 1) - 1;
-          pendingByGame.set(game.id, left);
-          if (left <= 0 && sheetWanted.has(game.id)) {
-            const reportsFor = sheetWanted.get(game.id);
-            sheetWanted.delete(game.id);
-            queueSheet(game.id, reportsFor);
-          }
-        }),
-    });
+    const tier = forSheet ? 1 : 2;
+    if (inQueue.has(key)) return raise(key, tier);
+    enqueue({ key, tier, run: () => summarizeThread(game, thread), after: releaseSheets }, front);
+  }
+
+  // A sheet waiting on threads goes into the queue once none of its threads are left in it.
+  function releaseSheets() {
+    if (!sheetWanted.size) return;
+    const games = getGames();
+    for (const [gameId, reportsFor] of sheetWanted) {
+      const game = games.find((g) => g.id === gameId);
+      if (game && threadPending(game)) continue;
+      sheetWanted.delete(gameId);
+      if (game) queueSheet(game, reportsFor, { wait: false });
+    }
   }
 
   // A sheet normally waits for its game's queued thread summaries, so it reads them. `wait: false`
   // builds it now from what's there (thread titles stand in for summaries not written yet).
-  function queueSheet(gameId, reportsFor, priority = false, wait = true) {
-    if (wait && (pendingByGame.get(gameId) ?? 0) > 0) {
-      sheetWanted.set(gameId, reportsFor);
+  function queueSheet(game, reportsFor, { front = false, wait = true } = {}) {
+    if (wait && threadPending(game)) {
+      sheetWanted.set(game.id, reportsFor);
+      for (const t of game.threads) raise(`thread:${t.id}`, 1);
       return;
     }
-    enqueue({
-      key: `game:${gameId}`,
-      priority,
-      run: async () => {
-        const game = getGames().find((g) => g.id === gameId);
-        if (game) await summarizeGame(game, { reports: reportsFor(gameId) });
+    const gameId = game.id;
+    enqueue(
+      {
+        key: `game:${gameId}`,
+        tier: 0,
+        run: async () => {
+          const current = getGames().find((g) => g.id === gameId);
+          if (!current) return;
+          await summarizeGame(current, { reports: reportsFor(gameId) });
+          sheetFailed.delete(gameId);
+        },
+        failed: (error) => {
+          const prev = sheetFailed.get(gameId);
+          sheetFailed.set(gameId, { error: error.message, at: Date.now(), attempts: (prev?.attempts ?? 0) + 1 });
+        },
       },
-    });
+      front,
+    );
   }
+
+  // Where a game's sheet stands when it has none yet, for the page.
+  function sheetStatus(gameId) {
+    const key = `game:${gameId}`;
+    if (runningKeys.has(key)) return { state: "writing" };
+    if (inQueue.has(key)) return { state: "queued", ahead: Math.max(0, state.queue.findIndex((j) => j.key === key)) };
+    if (sheetWanted.has(gameId)) return { state: "waiting" };
+    const failed = sheetFailed.get(gameId);
+    if (failed) return { state: "failed", error: failed.error, at: failed.at };
+    return null;
+  }
+
+  const sheetRetryAfter = (attempts) => Math.min(2 * 3600_000, 5 * 60_000 * 2 ** Math.max(0, attempts - 1));
 
   async function summarizeThread(game, thread) {
     const transcript = await t3.transcript(thread.id);
     const body = compactTranscript(transcript);
+    const bodyHash = hash(body);
     if (!body.trim()) {
-      writeJson(threadFile(thread.id), { threadId: thread.id, gameId: game.id, computerId: store.computer.id, sourceUpdatedAt: thread.updatedAt, headline: thread.title, details: [], decisions: [], open: [], kind: "other", empty: true, createdAt: thread.createdAt, at: Date.now() });
+      writeJson(threadFile(thread.id), { threadId: thread.id, gameId: game.id, computerId: store.computer.id, sourceUpdatedAt: thread.updatedAt, lastMessage: thread.lastMessage ?? null, bodyHash, headline: thread.title, details: [], decisions: [], open: [], kind: "other", empty: true, createdAt: thread.createdAt, at: Date.now() });
+      return;
+    }
+    // A thread that moved to another project, was renamed or was opened has a newer updatedAt but
+    // the same messages; its summary stands.
+    const previous = threadDigest(thread.id);
+    if (previous && !previous.empty && (previous.bodyHash === bodyHash || (!previous.bodyHash && !newerThan(transcript, previous.at)))) {
+      writeJson(threadFile(thread.id), { ...previous, sourceUpdatedAt: thread.updatedAt, lastMessage: thread.lastMessage ?? null, bodyHash });
       return;
     }
     const prompt = `You summarize one agent thread for the owner of a game project. The owner wants to know what got done without reading code.
@@ -132,7 +203,7 @@ Rules:
 - Plain English a non-programmer understands. Say what changed in the game or the project, not how it was coded.
 - No file names, paths, function names, commit hashes or code. Name features the way a player or the owner would.
 - If the thread was only a question, research or a plan and nothing was built, say so.
-- "game" names the one game the thread was mostly about. Use the name exactly as it appears in the owner's list when it is one of those. When it is a game that isn't in the list, give that game's name. Leave it empty when the thread wasn't about one particular game (tooling, several games, general questions).
+- "game" names the one game the thread was mostly about. Use the name exactly as it appears in the owner's list when it is one of those. When it is a game that isn't in the list, give that game's plain name, without store tags such as [Puzzle], [UPDATE] or (Beta). Leave it empty when the thread wasn't about one particular game (tooling, several games, general questions).
 - Do not use any tools. Answer from the transcript below.
 
 Answer with JSON only, in this shape:
@@ -155,6 +226,8 @@ ${body}`;
       open: (Array.isArray(j.open) ? j.open : []).slice(0, 6).map(String),
       kind: String(j.kind || "other"),
       game: typeof j.game === "string" ? j.game.trim().slice(0, 80) : "",
+      lastMessage: thread.lastMessage ?? null,
+      bodyHash,
       at: Date.now(),
     });
   }
@@ -228,45 +301,59 @@ ${reportText || "(none)"}`;
     );
   }
 
-  // Queues whatever is out of date: threads that changed since their summary (once they settle),
-  // then the game sheet when its inputs changed and the last one is old enough.
+  // Queues whatever is out of date: threads whose messages changed since their summary (once they
+  // settle), then the game sheet when its inputs changed and the last one is old enough.
   // `buildsSheet(game)` says whether this computer keeps that game's sheet (one computer does).
   function refresh(games, { force = false, reportsFor = () => [], buildsSheet = () => true } = {}) {
     const s = store.config.summaries;
     if (!s.enabled) return;
     for (const game of games) {
       if (game.hidden) continue;
-      let pendingThreads = 0;
+      const builds = !game.loose && (force || buildsSheet(game));
+      if (builds) adoptFoundSheet(game);
+      const sheet = builds ? gameDigest(game.id) : null;
+      let missing = 0;
       for (const thread of game.threads) {
         if (!thread.local || thread.status === "working" || thread.status === "needs-you") continue;
         const d = threadDigest(thread.id);
-        if (d && d.sourceUpdatedAt >= thread.updatedAt) continue;
-        pendingThreads++;
-        queueThread(game, thread);
+        if (d && (d.sourceUpdatedAt >= thread.updatedAt || (d.lastMessage && d.lastMessage === thread.lastMessage))) continue;
+        if (!d) missing++;
+        queueThread(game, thread, { forSheet: builds && !sheet });
       }
-      if (game.loose) continue; // threads outside projects get summaries, not a sheet
-      if (!force && !buildsSheet(game)) continue;
-      const sheet = gameDigest(game.id);
+      if (!builds) continue; // No project gets thread summaries, not a sheet
+      const failed = sheetFailed.get(game.id);
+      if (!force && failed && Date.now() - failed.at < sheetRetryAfter(failed.attempts)) continue;
       const reports = reportsFor(game.id);
       const ageMin = sheet ? (Date.now() - sheet.at) / 60000 : Infinity;
       const { context } = scanGame(game);
       const stale = !sheet || sheet.fingerprint !== fingerprintFor(game, context.fingerprint, reports);
-      // A game with only a few threads waits for their summaries; one with many gets a first sheet
-      // right away from its documents and thread titles. Later sheets refresh at most every
-      // gameRefreshMinutes.
-      if (!sheet && pendingThreads > 4) queueSheet(game.id, reportsFor, true, false);
-      else if (force || !sheet || (stale && ageMin >= (s.gameRefreshMinutes ?? 20))) queueSheet(game.id, reportsFor, force);
+      // A game with no sheet gets one as soon as its threads have summaries; with more than four
+      // threads still unread it gets a first sheet right away from its documents and thread titles.
+      // Later sheets refresh at most every gameRefreshMinutes.
+      if (!sheet) queueSheet(game, reportsFor, { front: force, wait: missing > 0 && missing <= 4 });
+      else if (force || (stale && ageMin >= (s.gameRefreshMinutes ?? 20))) queueSheet(game, reportsFor, { front: force });
     }
   }
 
+  // A game found in threads that gets a project keeps the sheet it had, until the next one.
+  function adoptFoundSheet(game) {
+    if (game.auto || fs.existsSync(gameFile(game.id))) return;
+    const key = normalName(game.title);
+    const found = key.length >= 2 ? gameFile(`auto-${key}`) : null;
+    if (!found || !fs.existsSync(found)) return;
+    const sheet = readJson(found, null);
+    if (sheet) writeJson(gameFile(game.id), { ...sheet, gameId: game.id, fingerprint: null });
+  }
+
   function forceGame(game, reportsFor) {
+    sheetFailed.delete(game.id);
     for (const thread of game.threads) {
       if (!thread.local || thread.status === "working") continue;
       const d = threadDigest(thread.id);
-      if (!d || d.sourceUpdatedAt < thread.updatedAt) queueThread(game, thread, true);
+      if (!d || d.sourceUpdatedAt < thread.updatedAt) queueThread(game, thread, { front: true, forSheet: true });
     }
     // The sheet waits for those threads so it reads their fresh summaries.
-    queueSheet(game.id, reportsFor, true);
+    queueSheet(game, reportsFor, { front: true });
   }
 
   function status() {
@@ -277,5 +364,5 @@ ${reportText || "(none)"}`;
     fs.rmSync(gameFile(gameId), { force: true });
   }
 
-  return { refresh, forceGame, threadDigest, gameDigest, status, clearGame, pump };
+  return { refresh, forceGame, threadDigest, gameDigest, sheetStatus, status, clearGame, pump };
 }

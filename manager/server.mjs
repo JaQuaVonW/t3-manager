@@ -202,6 +202,7 @@ function progressOf(sheet) {
 
 async function pollLoop() {
   let lastDigestAt = 0;
+  let lastGameIds = "";
   while (true) {
     let ok = false;
     try {
@@ -222,8 +223,12 @@ async function pollLoop() {
         await agents.reconcile(live.shell);
         await sorter.tick();
       }
-      if (Date.now() - lastDigestAt > 60_000) {
+      // Summaries catch up every minute, and right away when a game appears (a new project, or a
+      // game found in threads).
+      const gameIds = live.games.map((g) => g.id).sort().join("|");
+      if (Date.now() - lastDigestAt > 60_000 || gameIds !== lastGameIds) {
         lastDigestAt = Date.now();
+        lastGameIds = gameIds;
         digest.refresh(live.games, { reportsFor, buildsSheet });
       }
     } catch (error) {
@@ -264,6 +269,7 @@ function gameCard(game) {
     routed: game.threads.filter((t) => t.fromProject).length,
     pitch: sheet?.pitch ?? null,
     progress: progressOf(sheet),
+    sheetStatus: sheet || game.loose ? null : sheetStatusOf(game),
     working: game.working,
     needsYou: game.needsYou,
     threadCount: game.threads.length,
@@ -273,6 +279,15 @@ function gameCard(game) {
     assignmentCount: myAssignments.length,
     nextRunAt: next?.at ?? null,
   };
+}
+
+// Where a missing sheet stands: waiting on threads, queued, being written, failed, or kept by
+// another computer.
+function sheetStatusOf(game) {
+  const here = digest.sheetStatus(game.id);
+  if (here) return here;
+  const builder = sheetBuilder(game);
+  return builder === store.computer.id ? null : { state: "elsewhere", computer: computers.nameOf(builder) };
 }
 
 function assignmentView(a) {
