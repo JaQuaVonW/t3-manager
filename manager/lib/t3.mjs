@@ -2,6 +2,7 @@
 // starting agent threads, and T3 Code's WebSocket API for moving a thread into another project.
 
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { IS_WINDOWS, run, log, extractJson, firstLine } from "./util.mjs";
@@ -299,5 +300,12 @@ export function createT3(store, overrides = {}) {
   // the thread is still working.
   const moveThread = (threadId, projectId) => rpc("threads.moveWorkspace", { threadId, target: { type: "project", projectId } });
 
-  return { conn, api, shell, transcript, launchThread, cli, discoverOrigin, ensureToken, scratchRoots, moveThread };
+  // Turns a No project chat's folder into a project in place (Create project from chat in T3 Code).
+  // T3 Code titles it after the chat and moves every chat working in that folder into it.
+  const createProjectFromThread = (threadId) => rpc("projects.createFromThread", { threadId });
+
+  const renameProject = (projectId, title) =>
+    rpc("projects.mutate", { type: "project.update", commandId: `t3-manager-rename:${crypto.randomUUID()}`, projectId, title });
+
+  return { conn, api, shell, transcript, launchThread, cli, discoverOrigin, ensureToken, scratchRoots, moveThread, createProjectFromThread, renameProject };
 }

@@ -23,7 +23,8 @@ Nothing has to be set up by hand.
 - **No project chats.** T3 Code's No project and its scratch folders (one per No project chat, named like `scratch-2026-11-17-63ab`) are not games. Their chats sit together under **No project**, and each one is summarized like any other thread. The summary names the game a chat was about; the chat then shows in that game's history.
 - **Chats move into their game's project.** When a summarized No project chat's game has a project in this computer's T3 Code, T3 Manager moves the chat into that project, the same as **Move to project** in T3 Code: it keeps its messages and carries on in the game's folder. A chat moves once it has stopped working, since T3 Code doesn't move a thread mid-turn. Its history entry says it was moved from No project. Settings has a switch to turn this off.
 - **Threads in other projects.** Threads in projects that aren't games are summarized too. When one worked on a game, it also shows up in that game's history.
-- **Games found in threads.** When chats work on a game that has no project yet, that game appears on its own, marked "found in threads", with its own history and progress. **Create project** gives it a folder and a T3 Code project; its chats then move into it.
+- **Games found in threads.** When chats work on a game that has no project yet, that game appears on its own, marked "found in threads", with its own history and progress.
+- **Projects made from chats.** When a game found in threads has a No project chat that has stopped working, the folder of its latest such chat becomes the game's project, the same as **Create project from chat** in T3 Code, and the project is named after the game. The game's other chats then move into it, and from then on it's a game like any other. **Create project** on the game's page instead makes a new, empty folder for it. Settings has a switch to turn this off.
 - **New game.** The **+** next to Games makes a folder (in your home folder, or the folder set in Settings) and adds it to T3 Code with `t3 project add`.
 
 ## Several computers
@@ -142,7 +143,7 @@ This computer's own data is in `~/.t3-manager` unless `T3_MANAGER_HOME` or `--ho
 | `manager.log` | Output when T3 Code starts it |
 | `server.log` | Output when started at sign-in |
 
-This computer's data folder also holds `moved.json` (the No project chats it moved into projects) and `token-operate` (the T3 Code token for moving them).
+This computer's data folder also holds `moved.json` (the No project chats it moved into projects), `projects-made.json` (the projects it made from chats) and `token-operate` (the T3 Code token for both).
 
 Studio data is in `studio/` inside that folder when the studio syncs through GitHub (a clone of the repo), in `sharedFolder` when that's set instead, and in the data folder itself otherwise:
 
@@ -165,6 +166,7 @@ The Settings page edits `config.json`:
 | `sync.repo` | empty | GitHub repo the studio syncs through, as `owner/name` or a full URL. Change it in Settings, which clones the repo and moves the data. |
 | `sharedFolder` | empty | A folder another tool keeps the same on every computer, used for studio data when `sync.repo` is empty |
 | `sorting.moveChats` | `true` | Moves summarized No project chats into their game's project in T3 Code |
+| `sorting.createProjects` | `true` | Makes a project from the latest No project chat of a game that has no project |
 | `t3.url` | found automatically | T3 Code server address, read from `~/.t3/userdata/server-runtime.json` when empty |
 | `t3.cli` | found automatically | Path to the `t3` CLI (`~/.t3/bin/t3`) |
 | `summaries.enabled` | `true` | Turns summaries on or off |
@@ -184,6 +186,6 @@ The Settings page edits `config.json`:
 
 T3 Manager listens on 127.0.0.1 only. It refuses requests addressed to any other host name and changes nothing for a request without its own header, so other web pages can't drive it. Shown inside another page, it renders only when that page is T3 Code or another page served from this computer; anywhere else it stays blank. The file viewer opens only files inside a game's folder, a Claude Code memory folder, or T3 Manager's data folder.
 
-It uses two T3 Code tokens, both issued with the `t3` CLI and kept in this computer's data folder: `token` reads projects and threads (`orchestration:read`), and `token-operate` (`orchestration:read` and `orchestration:operate`, label `t3-manager-sort`) moves No project chats into projects. `t3 auth session list` shows both and `t3 auth session revoke <id>` ends one.
+It uses two T3 Code tokens, both issued with the `t3` CLI and kept in this computer's data folder: `token` reads projects and threads (`orchestration:read`), and `token-operate` (`orchestration:read` and `orchestration:operate`, label `t3-manager-sort`) moves No project chats into projects, makes projects from chats and names those projects. `t3 auth session list` shows both and `t3 auth session revoke <id>` ends one.
 
 The studio repo holds your notes, roles, reports, summaries and the titles of your threads, so keep it private.

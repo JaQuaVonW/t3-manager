@@ -50,6 +50,7 @@ function threadView(t) {
     provider: t.modelSelection?.instanceId ?? t.providerInstanceId ?? null,
     scheduled: Boolean(t.scheduledTaskId),
     lastMessage: firstLine(t.latestVisibleMessage?.text, 160),
+    folder: t.worktreePath ?? null, // a No project chat's own folder
   };
 }
 
@@ -60,10 +61,12 @@ const inside = (child, parent) => {
 };
 
 // T3 Code's "No project": a project titled No project rooted at <T3 Code home>/scratch, where every
-// chat gets its own folder. Projects opened on one of those folders are scratch space too.
+// chat gets its own folder. Projects titled after one of those folders ("scratch-2026-11-17-63ab")
+// are scratch space too. A project made from a No project chat keeps the chat's folder inside the
+// scratch folder and has a real title, so it counts as a project.
 export function isScratchProject(project, scratchRoots = []) {
   const root = project.workspaceRoot ?? project.root ?? null;
-  if (root && scratchRoots.some((s) => samePath(root, s) || inside(root, s))) return true;
+  if (root && scratchRoots.some((s) => samePath(root, s))) return true;
   if (project.projectIcon?.name === "message-square-dashed" && project.title === "No project") return true;
   return /^scratch-\d{4}-\d{2}-\d{2}\b/i.test(String(project.title ?? ""));
 }
@@ -79,6 +82,7 @@ export function fromShell(shell, { scratchRoots = [] } = {}) {
       root: p.workspaceRoot ?? null,
       updatedAt: ms(p.updatedAt) ?? 0,
       scratch: isScratchProject(p, scratchRoots),
+      inScratch: Boolean(p.workspaceRoot && scratchRoots.some((r) => inside(p.workspaceRoot, r))),
       gitRemote: p.repositoryIdentity?.webUrl ? normalizeRemote(p.repositoryIdentity.webUrl) : null,
     }));
   const threads = (shell?.threads ?? []).filter((t) => !t.deletedAt && isTopLevel(t)).map(threadView);
@@ -106,7 +110,7 @@ const folderName = (root) => (root ? path.basename(String(root).replace(/[\\/]+$
 // computer or across several: the same folder name, the same project title, or the same git repo.
 function matchKeys(project) {
   const keys = [];
-  const folder = normalName(folderName(project.root));
+  const folder = project.inScratch ? "" : normalName(folderName(project.root));
   const title = normalName(project.title);
   if (folder.length >= 2) keys.push(`f:${folder}`);
   if (title.length >= 2) keys.push(`f:${title}`);
@@ -158,7 +162,9 @@ export function buildGames(sources, saved, { hasData = () => false } = {}) {
     members.sort((a, b) => Number(b.source.local) - Number(a.source.local) || activity(b) - activity(a));
     const primary = members[0];
     const localMember = members.find((m) => m.source.local) ?? null;
-    const candidates = [...new Set(members.map((m) => slugify(folderName(m.project.root) || m.project.title)).filter(Boolean))].sort();
+    // A folder in the scratch space has a generated name; the project's title names it there.
+    const idName = (p) => (p.inScratch ? p.title : folderName(p.root) || p.title);
+    const candidates = [...new Set(members.map((m) => slugify(idName(m.project))).filter(Boolean))].sort();
     let id = candidates.find((c) => hasData(c) && !taken.has(c)) ?? candidates.find((c) => !taken.has(c)) ?? `${candidates[0] || "project"}-${primary.project.id}`;
     taken.add(id);
     const settings = saved[id] ?? {};

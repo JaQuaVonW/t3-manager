@@ -839,7 +839,7 @@ async function renderGame(main, force) {
       </div>
       <div class="row">${g.loose ? "" : `<button class="btn ghost" data-act="rename">Rename</button>${g.auto ? "" : `<button class="btn ghost" data-act="set-kind" data-kind="${g.kind === "game" ? "other" : "game"}">${g.kind === "game" ? "Not a game" : "It's a game"}</button>`}<button class="btn ghost" data-act="hide">${g.hidden ? "Unhide" : "Hide"}</button>`}</div>
     </div>
-    ${g.auto ? `<div class="card" style="margin-top:18px"><div class="row" style="align-items:flex-start"><div class="grow"><b>Found in your threads.</b> <span class="muted">T3 Manager made this game from ${g.threadCount} thread${g.threadCount === 1 ? "" : "s"} in other projects. Give it a folder and a T3 Code project so agents can work on it.</span></div><button class="btn primary" data-act="create-project">Create project</button><button class="btn ghost" data-act="set-kind" data-kind="other">Not a game</button></div></div>` : ""}
+    ${g.auto ? `<div class="card" style="margin-top:18px"><div class="row" style="align-items:flex-start"><div class="grow"><b>Found in your threads.</b> <span class="muted">T3 Manager made this game from ${g.threadCount} thread${g.threadCount === 1 ? "" : "s"} in other projects.${state.sorting?.makesProjects && g.threads.some((t) => t.scratch && t.local !== false) ? " Once one of its No project chats has stopped working, that chat's folder becomes the game's project in T3 Code, named after the game, and its other chats move in." : " Give it a folder and a T3 Code project so agents can work on it."}</span></div><button class="btn primary" data-act="create-project">Create project</button><button class="btn ghost" data-act="set-kind" data-kind="other">Not a game</button></div></div>` : ""}
     ${g.loose ? `<div class="card" style="margin-top:18px"><span class="muted">Chats in T3 Code's No project and its scratch folders. Each one that worked on a game also shows under that game${state.sorting?.on ? ", and moves into the game's project in T3 Code once it's summarized" : ""}.</span></div>` : ""}
     <div class="tabs">${tabs.map(([id, label, n]) => `<button data-tab="${id}" class="${gameTab === id ? "on" : ""}">${label}${n ? `<span class="n">${n}</span>` : ""}</button>`).join("")}</div>
     ${body}</div>`;
@@ -1148,6 +1148,7 @@ async function renderSettings(main) {
         <div class="row" style="align-items:flex-start"><div class="field grow"><label>Thread model</label><input type="text" id="s-tmodel" value="${esc(c.summaries.threadModel || "")}"></div><div class="field grow"><label>Game model</label><input type="text" id="s-gmodel" value="${esc(c.summaries.gameModel || "")}"></div><div class="field" style="width:100px"><label>At once</label><input type="number" min="1" max="6" id="s-conc" value="${esc(c.summaries.concurrency)}"></div></div>
         <div class="field"><label>Custom command</label><input type="text" id="s-cmd" value="${esc(c.summaries.command || "")}" placeholder="Reads the prompt on stdin, prints the reply"></div>
         <div class="row" style="margin-bottom:14px;flex-wrap:nowrap;align-items:flex-start"><button class="switch ${c.sorting?.moveChats ? "on" : ""}" id="s-move" style="margin-top:2px"></button><div><div>Move No project chats into their game's project</div><div class="help" style="margin-top:2px">Once a No project chat is summarized and its game has a project in this computer's T3 Code, T3 Manager moves it there, the same as Move to project in T3 Code.${state.sorting?.moved ? ` ${plural(state.sorting.moved, "chat")} moved so far.` : ""}${state.sorting?.lastError ? ` Last problem: ${esc(state.sorting.lastError)}` : ""}</div></div></div>
+        <div class="row" style="margin-bottom:14px;flex-wrap:nowrap;align-items:flex-start"><button class="switch ${c.sorting?.createProjects !== false ? "on" : ""}" id="s-makeproj" style="margin-top:2px"></button><div><div>Make projects for games found only in No project chats</div><div class="help" style="margin-top:2px">The folder of the game's latest chat becomes its project, the same as Create project from chat in T3 Code, named after the game.${state.sorting?.projectsMade ? ` ${plural(state.sorting.projectsMade, "project")} made so far.` : ""}</div></div></div>
         <div class="field" style="margin-bottom:0"><label>Extra environment (JSON)</label><input type="text" id="s-env" class="mono" value="${esc(JSON.stringify(c.summaries.env || {}))}"><div class="help">Such as {"CLAUDE_CONFIG_DIR": "${isWin ? "C:\\\\Users\\\\you\\\\.claude-acct2" : "/Users/you/.claude-work"}"} to summarize with another Claude account.</div></div>
       </div>
     </div>
@@ -1179,6 +1180,7 @@ async function renderSettings(main) {
   </div></div>`;
   $("#s-sum-on", main).onclick = (e) => e.currentTarget.classList.toggle("on");
   $("#s-move", main).onclick = (e) => e.currentTarget.classList.toggle("on");
+  $("#s-makeproj", main).onclick = (e) => e.currentTarget.classList.toggle("on");
   $("#s-syncnow", main)?.addEventListener("click", async (e) => {
     e.preventDefault();
     const r = await act(() => api("POST", "/api/sync"));
@@ -1534,7 +1536,7 @@ async function onAct(el, e) {
       },
       agents: { maxConcurrentRuns: Number($("#s-maxruns").value) || 1, missedRunGraceHours: Number($("#s-grace").value) || 0, runTimeoutHours: Number($("#s-timeout").value) || 6 },
       claudeConfigDirs: $("#s-claudedirs").value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
-      sorting: { moveChats: $("#s-move").classList.contains("on") },
+      sorting: { moveChats: $("#s-move").classList.contains("on"), createProjects: $("#s-makeproj").classList.contains("on") },
       newGameFolder: $("#s-newfolder").value.trim() || null,
       computerName: $("#s-pcname").value.trim(),
       syncRepo: $("#s-repo").value.trim() || null,

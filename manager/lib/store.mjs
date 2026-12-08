@@ -60,6 +60,7 @@ export const DEFAULT_CONFIG = {
   },
   sorting: {
     moveChats: true, // move No project chats into their game's project in T3 Code once summarized
+    createProjects: true, // a game found only in No project chats gets a project made from its latest chat
   },
   claudeConfigDirs: [], // extra Claude Code config folders to read project memory from
   newGameFolder: null, // where New game makes folders; the home folder when empty
