@@ -7,6 +7,9 @@ import os from "node:os";
 import path from "node:path";
 import { IS_WINDOWS, run, log, extractJson, firstLine } from "./util.mjs";
 
+// T3 Code's answer to threads.moveWorkspace when it's older than 0.1.14 and can't move threads.
+export const MOVE_UNSUPPORTED = /Unknown request tag: threads\.moveWorkspace/;
+
 export class ApiError extends Error {
   constructor(message, status, body) {
     super(message);
@@ -35,7 +38,7 @@ export function createT3(store, overrides = {}) {
         const file = path.join(home, sub, "server-runtime.json");
         try {
           const state = JSON.parse(fs.readFileSync(file, "utf8"));
-          if (typeof state.origin === "string") return { origin: state.origin.replace(/\/+$/, ""), source: file };
+          if (typeof state.origin === "string") return { origin: state.origin.replace(/\/+$/, ""), source: file, version: state.serverVersion ?? null };
         } catch {
           // not there, try the next one
         }
@@ -297,7 +300,8 @@ export function createT3(store, overrides = {}) {
   }
 
   // Moves a thread into a project, the same as Move to project in T3 Code. T3 Code refuses while
-  // the thread is still working.
+  // the thread is still working. T3 Code before 0.1.14 has no threads.moveWorkspace and answers
+  // "Unknown request tag"; MOVE_UNSUPPORTED recognizes that answer.
   const moveThread = (threadId, projectId) => rpc("threads.moveWorkspace", { threadId, target: { type: "project", projectId } });
 
   // Turns a No project chat's folder into a project in place (Create project from chat in T3 Code).
@@ -307,5 +311,8 @@ export function createT3(store, overrides = {}) {
   const renameProject = (projectId, title) =>
     rpc("projects.mutate", { type: "project.update", commandId: `t3-manager-rename:${crypto.randomUUID()}`, projectId, title });
 
-  return { conn, api, shell, transcript, launchThread, cli, discoverOrigin, ensureToken, scratchRoots, moveThread, createProjectFromThread, renameProject };
+  // The version of the T3 Code server that's running, when it says (from server-runtime.json).
+  const serverVersion = () => discoverOrigin().version ?? null;
+
+  return { conn, api, shell, transcript, launchThread, cli, discoverOrigin, ensureToken, scratchRoots, moveThread, createProjectFromThread, renameProject, serverVersion };
 }

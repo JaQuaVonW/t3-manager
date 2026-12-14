@@ -12,17 +12,29 @@
 //
 // What moved and what couldn't is kept in moved.json in this computer's data folder, and the
 // projects made from chats in projects-made.json.
+//
+// T3 Code before 0.1.14 can't move a thread between projects at all. Then no move is tried again
+// for an hour, no chat is marked as failing, and the status says to update T3 Code.
 
 import { readJson, writeJson, log } from "./util.mjs";
 import { normalName } from "./games.mjs";
+import { MOVE_UNSUPPORTED } from "./t3.mjs";
 
 const MOVES_PER_PASS = 3;
+const UNSUPPORTED_RECHECK_MS = 3600_000;
 
 export function createSorter({ store, t3, getGames }) {
   const file = store.local("moved.json");
   const madeFile = store.local("projects-made.json");
   let state = readJson(file, {});
+  // Failures from a T3 Code that couldn't move threads say nothing about the chats themselves.
+  const stale = Object.keys(state).filter((id) => !state[id].movedTo && MOVE_UNSUPPORTED.test(state[id].error ?? ""));
+  if (stale.length) {
+    for (const id of stale) delete state[id];
+    writeJson(file, state);
+  }
   let made = readJson(madeFile, {}); // normalized game name -> { title, projectId, renamed, at, error }
+  let unsupported = null; // { at, version } while T3 Code can't move threads
   let busy = false;
   const idle = (t) => t.status !== "working" && t.status !== "needs-you";
 
@@ -62,10 +74,11 @@ export function createSorter({ store, t3, getGames }) {
           if (game.auto && game.kind === "game" && !game.hidden) await makeProject(game);
         }
       }
+      if (unsupported && Date.now() - unsupported.at < UNSUPPORTED_RECHECK_MS) return;
       for (const game of getGames()) {
         if (game.kind !== "game" || game.auto || game.loose || game.hidden || !game.local || !game.projectId) continue;
         for (const t of game.threads) {
-          if (!t.scratch || !t.local || t.status === "working" || t.status === "needs-you") continue;
+          if (!t.scratch || !t.local || !idle(t)) continue;
           const rec = state[t.id];
           if (rec?.movedTo === game.projectId) continue;
           if (rec?.failedAt && Date.now() - rec.failedAt < retryAfter(rec.attempts)) continue;
@@ -73,9 +86,16 @@ export function createSorter({ store, t3, getGames }) {
           moves++;
           try {
             await t3.moveThread(t.id, game.projectId);
+            unsupported = null;
             state[t.id] = { movedTo: game.projectId, game: game.title, title: t.title, at: Date.now() };
             log(`Moved "${t.title}" from No project into ${game.title} in T3 Code.`);
           } catch (error) {
+            if (MOVE_UNSUPPORTED.test(error.message)) {
+              const version = t3.serverVersion?.() ?? null;
+              if (!unsupported) log(`T3 Code${version ? ` ${version}` : ""} can't move chats between projects; update T3 Code to 0.1.14 or newer. Trying again in an hour.`);
+              unsupported = { at: Date.now(), version };
+              return;
+            }
             state[t.id] = { failedAt: Date.now(), attempts: (rec?.attempts ?? 0) + 1, game: game.title, title: t.title, error: error.message };
             log(`Couldn't move "${t.title}" into ${game.title}: ${error.message}`);
           }
@@ -92,13 +112,17 @@ export function createSorter({ store, t3, getGames }) {
     const failed = records.filter((r) => r.failedAt && !r.movedTo).map((r) => ({ at: r.failedAt, text: `${r.title} → ${r.game}: ${r.error}` }));
     for (const r of Object.values(made)) if (r.error) failed.push({ at: r.failedAt, text: `New project for ${r.title}: ${r.error}` });
     failed.sort((a, b) => b.at - a.at);
+    const lastError = unsupported
+      ? `This T3 Code${unsupported.version ? ` (${unsupported.version})` : ""} can't move chats between projects. Update T3 Code to 0.1.14 or newer, then run Add to T3 Code again.`
+      : failed[0]?.text ?? null;
     return {
       on: Boolean(store.config.sorting?.moveChats),
       makesProjects: Boolean(store.config.sorting?.moveChats) && store.config.sorting?.createProjects !== false,
       moved: records.filter((r) => r.movedTo).length,
       projectsMade: Object.values(made).filter((r) => r.projectId).length,
       failing: failed.length,
-      lastError: failed[0]?.text ?? null,
+      unsupported: Boolean(unsupported),
+      lastError,
     };
   }
 
