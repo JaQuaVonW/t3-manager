@@ -159,8 +159,11 @@ export function run(command, args, { input = null, env = null, cwd = null, timeo
       stdio: ["pipe", "pipe", "pipe"],
     };
     let child;
+    // cmd.exe reports a missing .cmd with exit code 1 rather than ENOENT; callers that try several
+    // candidates need ENOENT to go on to the next one.
+    const viaShell = IS_WINDOWS && /\.(cmd|bat)$/i.test(command);
     try {
-      if (IS_WINDOWS && /\.(cmd|bat)$/i.test(command)) {
+      if (viaShell) {
         const quote = (a) => (/[\s"&|<>^()]/.test(a) ? `"${String(a).replace(/"/g, '""')}"` : a);
         child = spawn([quote(command), ...args.map(quote)].join(" "), [], { ...options, shell: true });
       } else {
@@ -194,6 +197,10 @@ export function run(command, args, { input = null, env = null, cwd = null, timeo
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (viaShell && code === 1 && !stdout && /is not recognized as an internal or external command/i.test(stderr)) {
+        resolve({ code, stdout, stderr, error: Object.assign(new Error(`${command} not found`), { code: "ENOENT" }) });
+        return;
+      }
       resolve({ code, stdout, stderr, error: null });
     });
     if (input != null) child.stdin.end(input);
